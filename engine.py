@@ -1,5 +1,5 @@
 from pathlib import Path
-import subprocess, sys, tempfile, shutil, zipfile, logging
+import subprocess, sys, tempfile, shutil, zipfile, logging, re
 from dataclasses import dataclass
 from platforms import Post
 
@@ -50,7 +50,10 @@ def run(cmd):
     # Keep external URLs, tokens and remote response text out of logs.
     return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=100, check=False).returncode
 
-def download(post: Post, runner=run, options=Options()):
+def natural_key(path):
+    return tuple((0,int(x)) if x.isdigit() else (1,x.casefold()) for x in re.split(r'(\d+)',str(path)))
+
+def collect(post: Post, runner=run, options=Options()):
     ffmpeg=has_ffmpeg()
     if options.mode=='mp3' and not ffmpeg:
         raise DownloadError('MP3 için FFmpeg ve FFprobe kurulmalı ve PATH üzerinden erişilebilir olmalı.')
@@ -73,19 +76,28 @@ def download(post: Post, runner=run, options=Options()):
             if status:
                 logger.info('%s returned %s for %s',engine,status,post.platform)
                 continue
-            files=sorted(p for p in folder.rglob('*') if p.is_file() and not p.is_symlink() and p.suffix.lower() in allowed and p.stat().st_size>0)
+            files=sorted((p for p in folder.rglob('*') if p.is_file() and not p.is_symlink() and p.suffix.lower() in allowed and p.stat().st_size>0),key=natural_key)
             if not files: continue
             if len(files)>MAX_FILES or sum(p.stat().st_size for p in files)>MAX_BYTES:
                 raise DownloadError('Dosya boyutu veya adet sınırı aşıldı.')
-            if len(files)==1:
-                return root,files[0],f'{post.platform}{files[0].suffix.lower()}'
-            bundle=root/'media.zip'
-            with zipfile.ZipFile(bundle,'w',compression=zipfile.ZIP_STORED) as z:
-                for i,p in enumerate(files,1): z.write(p,f'{i:02d}{p.suffix.lower()}')
-            return root,bundle,f'{post.platform}.zip'
+            return root,files
         if timed_out:
             raise DownloadError('İndirme zaman aşımına uğradı. Daha sonra tekrar dene.')
         raise DownloadError('Medya alınamadı. Gönderi erişilemez, seçilen kalite mevcut değil veya platform desteği değişmiş olabilir.')
+    except BaseException:
+        shutil.rmtree(root,ignore_errors=True)
+        raise
+
+def download(post: Post, runner=run, options=Options()):
+    """Legacy API. New web UI uses collect and separate file links instead."""
+    root,files=collect(post,runner,options)
+    try:
+        if len(files)==1:
+            return root,files[0],f'{post.platform}{files[0].suffix.lower()}'
+        bundle=root/'media.zip'
+        with zipfile.ZipFile(bundle,'w',compression=zipfile.ZIP_STORED) as z:
+            for i,p in enumerate(files,1): z.write(p,f'{i:02d}{p.suffix.lower()}')
+        return root,bundle,f'{post.platform}.zip'
     except BaseException:
         shutil.rmtree(root,ignore_errors=True)
         raise

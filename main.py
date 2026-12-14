@@ -7,11 +7,13 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from platforms import detect
 from metadata import inspect_post
-from engine import download, DownloadError, Options, has_ffmpeg
+from engine import download, collect, DownloadError, Options, has_ffmpeg, IMAGES
+from prepared import PreparedStore
 
 app=FastAPI(title='AllSave local prototype',docs_url=None,redoc_url=None,openapi_url=None)
 slot=threading.BoundedSemaphore(1)
 preview_slot=threading.BoundedSemaphore(2)
+prepared=PreparedStore()
 class Link(BaseModel):
     url: str = Field(max_length=2048)
 class Download(Link):
@@ -38,7 +40,7 @@ def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
 @app.get('/api/health')
 def health():
-    return {'version':'0.3','ffmpeg':has_ffmpeg(),'local_only':True}
+    return {'version':'0.4','ffmpeg':has_ffmpeg(),'local_only':True}
 
 @app.post('/api/detect')
 def identify(body:Link):
@@ -51,6 +53,42 @@ def preview(body:Link):
     if not preview_slot.acquire(blocking=False): raise HTTPException(429,'Ön izleme işlemleri yoğun; tekrar dene.')
     try: return inspect_post(post)
     finally: preview_slot.release()
+
+@app.post('/api/prepare')
+def prepare(body:Download):
+    if not body.authorized: raise HTTPException(400,'İndirme iznini doğrula.')
+    post=parse(body.url)
+    try: options=Options(body.mode,body.quality)
+    except ValueError as e: raise HTTPException(400,str(e)) from e
+    if not slot.acquire(blocking=False): raise HTTPException(429,'Başka bir indirme sürüyor.')
+    root=None
+    try:
+        root,files=collect(post,options=options)
+        result=prepared.add(root,files,post.platform)
+        root=None
+        return result
+    except DownloadError as e: raise HTTPException(422,str(e)) from e
+    except RuntimeError as e: raise HTTPException(429,str(e)) from e
+    finally:
+        if root: shutil.rmtree(root,ignore_errors=True)
+        slot.release()
+
+@app.get('/api/prepared/{token}/{index}')
+def prepared_file(token:str,index:int,preview:bool=False):
+    item=prepared.acquire(token,index)
+    if not item: raise HTTPException(404,'Dosya bulunamadı veya hazırlama süresi doldu.')
+    path,name=item
+    suffix=path.suffix.lower()
+    if preview and suffix not in IMAGES:
+        prepared.release(token)
+        raise HTTPException(400,'Bu dosya için görsel ön izleme yok.')
+    image_types={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif','.avif':'image/avif'}
+    return FileResponse(path,filename=name,media_type=image_types.get(suffix,'application/octet-stream') if preview else 'application/octet-stream',content_disposition_type='inline' if preview else 'attachment',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'},background=BackgroundTask(prepared.release,token))
+
+@app.delete('/api/prepared/{token}')
+def discard_prepared(token:str):
+    prepared.discard(token)
+    return {'ok':True}
 
 @app.post('/api/download')
 def get_media(body:Download):

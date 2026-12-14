@@ -7,7 +7,7 @@ from engine import DownloadError
 class ApiTests(unittest.TestCase):
     def setUp(self):self.client=TestClient(app)
     def test_health(self):
-        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.3')
+        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.4')
     def test_detect(self):
         r=self.client.post('/api/detect',json={'url':'https://x.com/u/status/123?s=1'})
         self.assertEqual(r.json()['platform'],'twitter')
@@ -41,3 +41,27 @@ class ApiTests(unittest.TestCase):
         with patch('main.inspect_post') as mock:
             self.assertEqual(self.client.post('/api/preview',json={'url':'https://evil.example'}).status_code,400)
             mock.assert_not_called()
+
+    def test_prepare_separate_files(self):
+        root=Path(tempfile.mkdtemp())
+        a=root/'a.jpg';b=root/'b.png';a.write_bytes(b'photo1');b.write_bytes(b'photo2')
+        with patch('main.collect',return_value=(root,[a,b])):
+            r=self.client.post('/api/prepare',json={'url':'https://instagram.com/p/ABC','authorized':True})
+        self.assertEqual(r.status_code,200);data=r.json();token=data['token']
+        try:
+            self.assertEqual(len(data['items']),2)
+            self.assertEqual(data['items'][0]['name'],'instagram_01.jpg')
+            self.assertEqual(data['items'][1]['name'],'instagram_02.png')
+            self.assertEqual(self.client.get(data['items'][1]['download_url']).content,b'photo2')
+            thumb=self.client.get(data['items'][0]['preview_url'])
+            self.assertEqual(thumb.headers['content-type'],'image/jpeg')
+            self.assertEqual(self.client.get('/api/prepared/'+token+'/3').status_code,404)
+            self.assertEqual(self.client.get('/api/prepared/wrong/1').status_code,404)
+        finally:self.client.delete('/api/prepared/'+token)
+        self.assertFalse(root.exists())
+        self.assertEqual(self.client.get(data['items'][0]['download_url']).status_code,404)
+
+    def test_prepare_needs_permission(self):
+        with patch('main.collect') as mock:
+            r=self.client.post('/api/prepare',json={'url':'https://instagram.com/p/ABC'})
+            self.assertEqual(r.status_code,400);mock.assert_not_called()

@@ -1,4 +1,4 @@
-# AllSave v0.3 — yerel geliştirme prototipi
+# AllSave v0.4 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -11,6 +11,13 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U yt-dlp gallery-dl çalıştır.
+
+## v0.4 yenilikleri
+- Web arayüzünde ZIP yerine ayrı medya dosyaları varsayılan oldu. İndirme izni onaylandıktan sonra Medyaları hazırla ile gerçek dosyalar yerel geçici alana alınır. Fotoğrafların ön izlemesini görüp tek tek seçim yapabilir, tümünü seçebilir, seçilenleri ayrı ayrı indirebilirsin.
+- Destekleyen masaüstü tarayıcılarda (Chromium tabanlı) klasöre doğrudan kaydetme seçeneği de var. Mevcut aynı adlı dosyalar için farklı ad aranır. Diğer tarayıcılarda tekil indirme bağlantıları kullanılır. Toplu tarayıcı indirme izni gerekebilir.
+- Hazırlanan dosyalar 15 dakika sonra veya seçim ekranı kapatıldığında temizlenir. Aynı anda en fazla 3 hazırlama oturumu tutulur. Yerel diskte beklenmedik kapanış sonrası geçici dosya kalabilir. Sıralama motorun dosya adlarına göre doğal sıralamadır; orijinal gönderi sırası henüz garanti edilmez.
+- Yeni API: POST /api/prepare (download ile aynı gövde), GET /api/prepared/{token}/{index}, DELETE /api/prepared/{token}. Eski /api/download geriye uyumluluk için ZIP davranışını korur; yeni web arayüzü bu uç noktayı kullanmaz.
+- Medya dosyalarının gerçek platformlardan alınması ve tarayıcı davranışı canlı test gerektirir.
 
 ## v0.3 yenilikleri
 - Link algılandığında otomatik ön izleme isteği: varsa kapak görseli, çoklu fotoğraf görselleri, paylaşan hesabın kullanıcı adı ve gönderi açıklaması gösterilir.
