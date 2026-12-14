@@ -37,6 +37,7 @@ def detect(raw: str) -> Post:
     if platform == 'instagram':
         m = re.fullmatch(r'/(p|reel|reels|tv)/[A-Za-z0-9_-]+', path)
         if m: kind = 'video' if m[1] != 'p' else 'post'
+        elif re.fullmatch(r'/share/(?:reel/|p/)?[A-Za-z0-9_-]+',path): kind='short'
     elif platform == 'tiktok':
         m = re.fullmatch(r'/@[A-Za-z0-9_.-]+/(video|photo)/\d+', path)
         if m: kind = 'photo' if m[1]=='photo' else 'video'
@@ -48,7 +49,7 @@ def detect(raw: str) -> Post:
         if host=='fb.watch' and re.fullmatch(r'/[A-Za-z0-9_-]+',path): kind='short'
         elif re.fullmatch(r'/reels?/\d+|/(?:[A-Za-z0-9_.-]+/)?videos/\d+',path): kind='video'
         elif re.fullmatch(r'/share/(?:[rvp]/)?[A-Za-z0-9_-]+',path): kind='short'
-        elif re.fullmatch(r'/(?:[A-Za-z0-9_.-]+/)?posts/[A-Za-z0-9_-]+',path): kind='post'
+        elif re.fullmatch(r'/(?:[A-Za-z0-9_.-]+/)?posts/[A-Za-z0-9_-]+',path) or re.fullmatch(r'/groups/[A-Za-z0-9_.-]+/posts/[A-Za-z0-9_-]+',path): kind='post'
         elif path in ('/watch','/video.php','/photo.php','/photo','/permalink.php','/story.php'):
             for key in ('v','fbid','story_fbid','id'):
                 val=query.get(key, [''])[0]

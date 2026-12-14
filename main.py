@@ -1,11 +1,12 @@
 from pathlib import Path
 import shutil, threading
+from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from platforms import detect
-from engine import download, DownloadError
+from engine import download, DownloadError, Options, has_ffmpeg
 
 app=FastAPI(title='AllSave local prototype',docs_url=None,redoc_url=None,openapi_url=None)
 slot=threading.BoundedSemaphore(1)
@@ -13,6 +14,8 @@ class Link(BaseModel):
     url: str = Field(max_length=2048)
 class Download(Link):
     authorized: bool = False
+    mode: Literal['all','video','mp3'] = 'all'
+    quality: Literal['best','1080','720','480','360'] = 'best'
 
 @app.middleware('http')
 async def local_only(request: Request, call_next):
@@ -31,6 +34,10 @@ def parse(url):
 @app.get('/')
 def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
+@app.get('/api/health')
+def health():
+    return {'version':'0.2','ffmpeg':has_ffmpeg(),'local_only':True}
+
 @app.post('/api/detect')
 def identify(body:Link):
     post=parse(body.url)
@@ -40,9 +47,18 @@ def identify(body:Link):
 def get_media(body:Download):
     if not body.authorized: raise HTTPException(400,'İndirme iznini doğrula.')
     post=parse(body.url)
+    try: options=Options(body.mode,body.quality)
+    except ValueError as e: raise HTTPException(400,str(e)) from e
     if not slot.acquire(blocking=False): raise HTTPException(429,'Başka bir indirme sürüyor.')
     try:
-        root,file,name=download(post)
-    except DownloadError as e: raise HTTPException(422,str(e)) from e
-    finally: slot.release()
-    return FileResponse(file,filename=name,background=BackgroundTask(shutil.rmtree,root,ignore_errors=True))
+        root,file,name=download(post,options=options)
+    except DownloadError as e:
+        slot.release()
+        raise HTTPException(422,str(e)) from e
+    except BaseException:
+        slot.release()
+        raise
+    def cleanup():
+        try: shutil.rmtree(root,ignore_errors=True)
+        finally: slot.release()
+    return FileResponse(file,filename=name,background=BackgroundTask(cleanup))

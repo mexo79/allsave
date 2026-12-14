@@ -1,34 +1,79 @@
 from pathlib import Path
-import subprocess, sys, tempfile, shutil, zipfile
+import subprocess, sys, tempfile, shutil, zipfile, logging
+from dataclasses import dataclass
 from platforms import Post
 
-MEDIA={'.jpg','.jpeg','.png','.webp','.gif','.avif','.mp4','.webm','.mkv','.mov','.m4v','.mp3','.m4a','.ogg'}
+IMAGES={'.jpg','.jpeg','.png','.webp','.gif','.avif'}
+VIDEOS={'.mp4','.webm','.mkv','.mov','.m4v'}
+MEDIA=IMAGES|VIDEOS|{'.mp3','.m4a','.ogg'}
 MAX_BYTES=200*1024*1024
 MAX_FILES=30
+logger=logging.getLogger('allsave')
+
 class DownloadError(Exception): pass
 
-def order(post):
-    if post.kind=='video': return ('yt_dlp',)
+@dataclass(frozen=True)
+class Options:
+    mode: str='all'
+    quality: str='best'
+    def __post_init__(self):
+        if self.mode not in {'all','video','mp3'} or self.quality not in {'best','1080','720','480','360'}:
+            raise ValueError('Geçersiz indirme seçeneği.')
+        if self.mode!='video' and self.quality!='best':
+            raise ValueError('Kalite seçimi yalnızca video modunda kullanılabilir.')
+
+def has_ffmpeg():
+    return bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))
+
+def order(post, options=Options()):
+    if options.mode!='all': return ('yt_dlp',)
+    if post.kind=='video': return ('yt_dlp','gallery_dl')
     if post.kind=='photo': return ('gallery_dl',)
     return ('gallery_dl','yt_dlp') if post.platform in {'instagram','twitter'} else ('yt_dlp','gallery_dl')
 
-def command(engine, post, folder):
+def command(engine, post, folder, options=Options(), ffmpeg=None):
+    if ffmpeg is None: ffmpeg=has_ffmpeg()
     if engine=='yt_dlp':
-        return [sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--socket-timeout','15','--retries','1','--max-filesize','200M','--no-progress','--restrict-filenames','-o',str(folder/'%(id)s_%(autonumber)s.%(ext)s'),'--',post.url]
+        args=[sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--socket-timeout','15','--retries','1','--max-filesize','200M','--no-progress','--restrict-filenames','-o',str(folder/'%(id)s_%(autonumber)s.%(ext)s')]
+        if options.mode=='mp3':
+            args+=['-f','ba/b','-x','--audio-format','mp3','--audio-quality','0']
+        elif options.mode=='video':
+            cap='' if options.quality=='best' else '[height<='+options.quality+']'
+            fmt=('bv'+cap+'+ba/' if ffmpeg else '')+'b'+cap
+            args+=['-f',fmt]
+        elif not ffmpeg:
+            args+=['-f','b']
+        return args+['--',post.url]
     return [sys.executable,'-m','gallery_dl','--config-ignore','--directory',str(folder),'--range','1-30','--',post.url]
 
 def run(cmd):
+    # Keep external URLs, tokens and remote response text out of logs.
     return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=100, check=False).returncode
 
-def download(post: Post, runner=run):
+def download(post: Post, runner=run, options=Options()):
+    ffmpeg=has_ffmpeg()
+    if options.mode=='mp3' and not ffmpeg:
+        raise DownloadError('MP3 için FFmpeg ve FFprobe kurulmalı ve PATH üzerinden erişilebilir olmalı.')
+    if post.kind=='photo' and options.mode!='all':
+        raise DownloadError('Bu fotoğraf gönderisi için Tüm medya seçeneğini kullan.')
+    allowed=MEDIA if options.mode=='all' else (VIDEOS if options.mode=='video' else {'.mp3'})
     root=Path(tempfile.mkdtemp(prefix='allsave-'))
     try:
-        for engine in order(post):
+        timed_out=False
+        for engine in order(post,options):
             folder=root/engine; folder.mkdir()
-            try: status=runner(command(engine,post,folder))
-            except (subprocess.TimeoutExpired,OSError): continue
-            if status: continue
-            files=sorted(p for p in folder.rglob('*') if p.is_file() and not p.is_symlink() and p.suffix.lower() in MEDIA)
+            try: status=runner(command(engine,post,folder,options,ffmpeg))
+            except subprocess.TimeoutExpired:
+                timed_out=True
+                logger.warning('%s timed out for %s',engine,post.platform)
+                continue
+            except OSError:
+                logger.warning('%s could not start',engine)
+                continue
+            if status:
+                logger.info('%s returned %s for %s',engine,status,post.platform)
+                continue
+            files=sorted(p for p in folder.rglob('*') if p.is_file() and not p.is_symlink() and p.suffix.lower() in allowed and p.stat().st_size>0)
             if not files: continue
             if len(files)>MAX_FILES or sum(p.stat().st_size for p in files)>MAX_BYTES:
                 raise DownloadError('Dosya boyutu veya adet sınırı aşıldı.')
@@ -38,7 +83,9 @@ def download(post: Post, runner=run):
             with zipfile.ZipFile(bundle,'w',compression=zipfile.ZIP_STORED) as z:
                 for i,p in enumerate(files,1): z.write(p,f'{i:02d}{p.suffix.lower()}')
             return root,bundle,f'{post.platform}.zip'
-        raise DownloadError('Medya alınamadı. Gönderi erişilemez, izin gerektiriyor veya platformun indirme desteği değişmiş olabilir.')
+        if timed_out:
+            raise DownloadError('İndirme zaman aşımına uğradı. Daha sonra tekrar dene.')
+        raise DownloadError('Medya alınamadı. Gönderi erişilemez, seçilen kalite mevcut değil veya platform desteği değişmiş olabilir.')
     except BaseException:
         shutil.rmtree(root,ignore_errors=True)
         raise

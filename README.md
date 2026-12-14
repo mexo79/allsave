@@ -1,4 +1,4 @@
-# AllSave v0.1 — yerel geliştirme prototipi
+# AllSave v0.2 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -12,20 +12,28 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U yt-dlp gallery-dl çalıştır.
 
+## v0.2 yenilikleri
+- Tüm medya (otomatik), video ve MP3 modları. Video için en iyi mevcut kalite veya 1080/720/480/360p üst sınırı seçilebilir; çözünürlük yükseltilmez. Uygun akış yoksa işlem hata döndürebilir. Video ve MP3 modları yalnızca yt-dlp motorunu kullanır; çoklu gönderide tüm öğeler garanti edilmez.
+- MP3 için FFmpeg ve FFprobe gerekir; uygulama kurulu olup olmadıklarını gösterir. FFmpeg yokken video modunda hazır birleşik ses/video akışı aranır.
+- Ek Instagram paylaşım ve Facebook grup gönderisi URL biçimleri tanınır; erişim veya indirme garantisi değildir.
+- İndirme hataları ve zaman aşımı mesajları iyileştirildi; Windows ve Linux CI testleri eklendi.
+
 ## API
 - POST /api/detect JSON: {"url":"https://x.com/user/status/123"}. Platform, URL ve tahmini gönderi türü döner.
-- POST /api/download JSON: {"url":"...","authorized":true}. Tek medya veya çoklu medya ZIP yanıtı. İzin kutusu bir kullanıcı beyanıdır; hak doğrulaması yapmaz.
+- POST /api/download JSON: {"url":"...","authorized":true}. İsteğe bağlı mode (all/video/mp3) ve quality (best/1080/720/480/360; best dışı yalnızca video için). Tek medya veya çoklu medya ZIP yanıtı.
+- GET /api/health sürüm ve FFmpeg durumunu döndürür. İzin kutusu bir kullanıcı beyanıdır; hak doğrulaması yapmaz.
 - Her motor en çok 100 saniye çalışır. Çıktıda 30 medya ve 200 MiB sınırı vardır; bu bir çalışma anı disk kotası değildir. Aynı anda bir indirme işi çalışır.
 
 ## Durum
 - Instagram gönderi/reel, TikTok video/foto/kısa link, Twitter/X status, Facebook video/reel/gönderi/foto/kısa link biçimleri tanınır.
 - Link biçimini tanımak medyanın erişilebilir olduğunu göstermez. Post veya short türünün gerçek medya biçimi ancak motor çalıştığında belirlenir.
 - Video için yt-dlp; fotoğraf için gallery-dl; karışık gönderilerde uygun motor sırası ve alternatif motor. Gerçek medya desteği henüz test edilmedi.
-- Özel, giriş gerektiren, ücretli veya erişimi engellenen içeriklere erişim sağlama özelliği yoktur; hesap bilgisi/cookie istenmez. Hikâye, profil toplu indirme, kalite seçimi, MP3, uygulama mağazası paketleri, arka plan kuyruğu ve kalıcı depolama henüz yok.
+- Özel, giriş gerektiren, ücretli veya erişimi engellenen içeriklere erişim sağlama özelliği yoktur; hesap bilgisi/cookie istenmez. Hikâye, profil toplu indirme, uygulama mağazası paketleri, arka plan kuyruğu ve kalıcı depolama henüz yok.
 - Yerel test sürümü: internete açma. Açık sunucuya geçmeden önce ağ izolasyonu/SSRF önlemleri (yönlendirme ve DNS kontrolleri dahil), işçi süreçlerinin disk/ağ kotaları, erişim yetkilendirmesi, istek limitleri, platform kuralları ve mağaza gereksinimleri değerlendirilmeli.
 - Birim testleri sahte motor kullanır.
 
 ## Test
+python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 
 Kaynaklar: https://github.com/yt-dlp/yt-dlp ve https://github.com/mikf/gallery-dl
