@@ -86,7 +86,7 @@ def normalize_gallery(post,data):
             uid=next((h for v in candidates if (h:=handle(v))),None)
             if uid: result.update(username=uid,username_source='metadata')
         result['display_name']=result['display_name'] or string(author.get('nick'),author.get('display_name'),author.get('nickname'),owner.get('full_name'),user.get('full_name'),user.get('name'),info.get('uploader'))
-        result['description']=result['description'] or string(info.get('description'),info.get('caption'),info.get('content'),info.get('text'),info.get('desc'))
+        result['description']=result['description'] or string(info.get('description'),info.get('caption'),info.get('content'),info.get('text'),info.get('desc'),author_dict(info.get('caption')).get('text'))
         result['title']=result['title'] or string(info.get('title'))
         result['thumbnail']=result['thumbnail'] or safe_image(info.get('display_url')) or safe_image(info.get('thumbnail')) or safe_image(info.get('cover'))
         media_url=message[1] if len(message)>2 else None
@@ -110,6 +110,9 @@ def inspect_post(post:Post, runner=fetch_json):
     gal=[sys.executable,'-m','gallery_dl','--config-ignore','-j','--range','1-30','--',post.url]
     engines=[(gal,normalize_gallery),(yt,normalize_yt)] if post.platform in {'instagram','twitter'} or post.kind=='photo' else [(yt,normalize_yt),(gal,normalize_gallery)]
     if post.platform=='youtube': engines=[(yt,normalize_yt)]
+    if post.platform=='instagram' and post.kind in {'post','short'}:
+        gal=gal[:-2]+['-o','extractor.instagram.order-files=asc','-o','extractor.instagram.videos=merged','-o','extractor.instagram.max-posts=1']+gal[-2:]
+        engines=[(gal,normalize_gallery)]
     for cmd,normalize in engines:
         data=runner(cmd)
         parsed=normalize(post,data)

@@ -1,4 +1,4 @@
-# AllSave v0.5 — yerel geliştirme prototipi
+# AllSave v0.6 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -11,6 +11,14 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.
+
+## v0.6 Instagram albüm düzeltmeleri
+- Mobil ve kullanıcı adı içeren Instagram gönderi adresleri standart tekil URL'ye dönüştürülür; img_index gibi takip/seçim parametreleri temizlenir.
+- Instagram /p/ ve kısa paylaşım bağlantılarında tüm medya modu gallery-dl kullanır; video-only fallback fotoğrafları sessizce atlamasın diye kaldırıldı. Sadece video istiyorsan Video modunu seç.
+- Albüm dosya adlarına sıra numarası eklendi; gallery-dl'nin sıra bilgisi korunur. Karışık albümlerde birleşik video akışları istenir.
+- Instagram ön izleme ve indirme istekleri aynı anda çalışmaz. Motor hataları erişim/giriş, istek sınırı, kurulum ve bulunamayan içerik olarak sınıflandırılır; ham uzak sunucu hata metni gösterilmez.
+- Windows'ta sunucuyu durdurup update-engines.bat ile yt-dlp ve gallery-dl paketlerini güncelleyebilirsin.
+- Giriş gerektiren veya engellenmiş gönderiler desteklenmez. Canlı albüm indirme henüz doğrulanmadı; link ve hata mesajı ile teşhis gerekir.
 
 ## v0.5 yenilikleri
 - YouTube normal video, Shorts, youtu.be, embed ve tamamlanmış yayınların tekil video bağlantıları tanınır. Oynatma listesi ve kanal toplu indirme yok; aktif/canlı ve planlanmış yayınlar indirme filtresiyle reddedilir.

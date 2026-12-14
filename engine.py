@@ -18,6 +18,27 @@ logger=logging.getLogger('allsave')
 
 class DownloadError(Exception): pass
 
+class EngineFailure(Exception):
+    def __init__(self, reason):
+        self.reason=reason
+        super().__init__(reason)
+
+def classify_error(message):
+    s=message.casefold()
+    if any(x in s for x in ('429','too many requests','rate limit','rate-limit','please wait a few minutes')): return 'rate_limit'
+    if any(x in s for x in ('redirect to login','accounts/login','login required','login is required','requires login','log in to','sign in to','authentication required','private account','private content','cookies required')): return 'access'
+    if any(x in s for x in ('404','not found','unavailable','does not exist','deleted')): return 'unavailable'
+    if any(x in s for x in ('403','forbidden','access denied')): return 'access'
+    if any(x in s for x in ('no module named','unrecognized arguments','unknown option')): return 'installation'
+    return 'unknown'
+
+ERROR_MESSAGES={
+    'rate_limit':'Platform geçici istek sınırı uyguluyor (429). Bir süre sonra tekrar dene.',
+    'access':'Platform gönderiye anonim erişim vermiyor veya giriş istiyor. Uygulama erişim kısıtlarını aşmaz. İzinli ve erişilebilir bir gönderi dene.',
+    'unavailable':'Gönderi bulunamadı veya artık erişilebilir değil.',
+    'installation':'İndirme motoru eksik veya uyumsuz. update-engines.bat dosyasını çalıştır.',
+}
+
 @dataclass(frozen=True)
 class Options:
     mode: str='all'
@@ -34,6 +55,8 @@ def has_ffmpeg():
 def order(post, options=Options()):
     if post.platform=='youtube' or options.mode!='all': return ('yt_dlp',)
     if post.kind=='video': return ('yt_dlp','gallery_dl')
+    # A /p/ URL may be a mixed carousel. A video-only fallback can silently omit photos.
+    if post.platform=='instagram' and post.kind in {'post','short'}: return ('gallery_dl',)
     if post.kind=='photo': return ('gallery_dl',)
     return ('gallery_dl','yt_dlp') if post.platform in {'instagram','twitter'} else ('yt_dlp','gallery_dl')
 
@@ -51,11 +74,21 @@ def command(engine, post, folder, options=Options(), ffmpeg=None):
         elif not ffmpeg:
             args+=['-f','b']
         return args+['--',post.url]
-    return [sys.executable,'-m','gallery_dl','--config-ignore','--directory',str(folder),'--range','1-30','--',post.url]
+    args=[sys.executable,'-m','gallery_dl','--config-ignore','--directory',str(folder),'--range','1-30']
+    if post.platform=='instagram':
+        args+=['-o','extractor.instagram.order-files=asc','-o','extractor.instagram.videos=merged','-o','extractor.instagram.max-posts=1','-f','{num:03d}_{media_id}.{extension}']
+    return args+['--',post.url]
 
 def run(cmd):
-    # Keep external URLs, tokens and remote response text out of logs.
-    return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=TIMEOUT_SECONDS, check=False).returncode
+    # Classify the diagnostic without returning/logging raw URLs or tokens.
+    with tempfile.TemporaryFile() as errors:
+        status=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=errors,timeout=TIMEOUT_SECONDS,check=False).returncode
+        errors.seek(0,2)
+        errors.seek(max(0,errors.tell()-65536))
+        reason=classify_error(errors.read().decode('utf-8',errors='replace'))
+        if status or reason!='unknown':
+            if reason!='unknown': raise EngineFailure(reason)
+        return status
 
 def natural_key(path):
     return tuple((0,int(x)) if x.isdigit() else (1,x.casefold()) for x in re.split(r'(\d+)',str(path)))
@@ -70,6 +103,7 @@ def collect(post: Post, runner=run, options=Options()):
     root=Path(tempfile.mkdtemp(prefix='allsave-'))
     try:
         timed_out=False
+        failures=[]
         for engine in order(post,options):
             folder=root/engine; folder.mkdir()
             try: status=runner(command(engine,post,folder,options,ffmpeg))
@@ -77,7 +111,13 @@ def collect(post: Post, runner=run, options=Options()):
                 timed_out=True
                 logger.warning('%s timed out for %s',engine,post.platform)
                 continue
+            except EngineFailure as e:
+                failures.append(e.reason)
+                logger.info('%s returned %s for %s',engine,e.reason,post.platform)
+                if e.reason in {'access','rate_limit'}: break
+                continue
             except OSError:
+                failures.append('installation')
                 logger.warning('%s could not start',engine)
                 continue
             if status:
@@ -88,8 +128,12 @@ def collect(post: Post, runner=run, options=Options()):
             if len(files)>MAX_FILES or sum(p.stat().st_size for p in files)>MAX_BYTES:
                 raise DownloadError(f'Çıktı sınırı aşıldı: {MAX_MIB} MiB veya {MAX_FILES} dosya.')
             return root,files
+        for reason in ('rate_limit','access','unavailable','installation'):
+            if reason in failures: raise DownloadError(ERROR_MESSAGES[reason])
         if timed_out:
             raise DownloadError('İndirme zaman aşımına uğradı. Daha sonra tekrar dene.')
+        if post.platform=='instagram' and post.kind in {'post','short'} and options.mode=='all':
+            raise DownloadError('Instagram fotoğraf/albüm motoru dosya bulamadı. update-engines.bat ile motoru güncelle ve tekrar dene. Gönderi yalnızca video ise Video modunu deneyebilirsin.')
         raise DownloadError('Medya alınamadı. Gönderi erişilemez, seçilen kalite mevcut değil, boyut sınırı aşılmış veya platform desteği değişmiş olabilir.')
     except BaseException:
         shutil.rmtree(root,ignore_errors=True)

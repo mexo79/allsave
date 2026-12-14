@@ -48,9 +48,13 @@ def detect(raw: str) -> Post:
         if video_id and re.fullmatch(r'[A-Za-z0-9_-]{11}',video_id):
             return Post('youtube',urlunsplit(('https','www.youtube.com','/watch',urlencode({'v':video_id}),'')),'video')
     elif platform == 'instagram':
-        m = re.fullmatch(r'/(p|reel|reels|tv)/[A-Za-z0-9_-]+', path)
-        if m: kind = 'video' if m[1] != 'p' else 'post'
-        elif re.fullmatch(r'/share/(?:reel/|p/)?[A-Za-z0-9_-]+',path): kind='short'
+        host='www.instagram.com'
+        m = re.fullmatch(r'/(?:[A-Za-z0-9_.]+/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)', path)
+        if m:
+            kind = 'video' if m[1] != 'p' else 'post'
+            path='/'+('reel' if m[1]=='reels' else m[1])+'/'+m[2]+'/'
+        elif re.fullmatch(r'/share/(?:reel/|p/)?[A-Za-z0-9_-]+',path):
+            kind='short';path+='/'
     elif platform == 'tiktok':
         m = re.fullmatch(r'/@[A-Za-z0-9_.-]+/(video|photo)/\d+', path)
         if m: kind = 'photo' if m[1]=='photo' else 'video'

@@ -13,6 +13,7 @@ from prepared import PreparedStore
 app=FastAPI(title='AllSave local prototype',docs_url=None,redoc_url=None,openapi_url=None)
 slot=threading.BoundedSemaphore(1)
 preview_slot=threading.BoundedSemaphore(2)
+instagram_lock=threading.Lock()
 prepared=PreparedStore()
 class Link(BaseModel):
     url: str = Field(max_length=2048)
@@ -40,7 +41,7 @@ def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
 @app.get('/api/health')
 def health():
-    return {'version':'0.5','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
+    return {'version':'0.6','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
 
 @app.post('/api/detect')
 def identify(body:Link):
@@ -51,7 +52,10 @@ def identify(body:Link):
 def preview(body:Link):
     post=parse(body.url)
     if not preview_slot.acquire(blocking=False): raise HTTPException(429,'Ön izleme işlemleri yoğun; tekrar dene.')
-    try: return inspect_post(post)
+    try:
+        if post.platform=='instagram':
+            with instagram_lock: return inspect_post(post)
+        return inspect_post(post)
     finally: preview_slot.release()
 
 @app.post('/api/prepare')
@@ -63,7 +67,9 @@ def prepare(body:Download):
     if not slot.acquire(blocking=False): raise HTTPException(429,'Başka bir indirme sürüyor.')
     root=None
     try:
-        root,files=collect(post,options=options)
+        if post.platform=='instagram':
+            with instagram_lock: root,files=collect(post,options=options)
+        else: root,files=collect(post,options=options)
         result=prepared.add(root,files,post.platform)
         root=None
         return result
@@ -98,7 +104,9 @@ def get_media(body:Download):
     except ValueError as e: raise HTTPException(400,str(e)) from e
     if not slot.acquire(blocking=False): raise HTTPException(429,'Başka bir indirme sürüyor.')
     try:
-        root,file,name=download(post,options=options)
+        if post.platform=='instagram':
+            with instagram_lock: root,file,name=download(post,options=options)
+        else: root,file,name=download(post,options=options)
     except DownloadError as e:
         slot.release()
         raise HTTPException(422,str(e)) from e
