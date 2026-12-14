@@ -1,0 +1,124 @@
+"""Best-effort metadata, without downloading the media or requesting credentials."""
+import json
+import re
+import subprocess
+import sys
+from urllib.parse import urlsplit
+from platforms import Post, detect
+
+LABELS={'instagram':'instagram','tiktok':'tiktok','twitter':'twitter','facebook':'facebook'}
+HANDLE=re.compile(r'[A-Za-z0-9_.]{1,100}')
+IMAGE_EXT={'jpg','jpeg','png','webp','avif','gif'}
+
+def handle(value):
+    if not isinstance(value,str): return None
+    value=value.strip().removeprefix('@')
+    if not HANDLE.fullmatch(value) or value.isdigit(): return None
+    return value
+
+def from_url(post):
+    parts=urlsplit(post.url).path.strip('/').split('/')
+    if post.platform=='tiktok' and parts[0].startswith('@') and post.kind!='short':
+        return handle(parts[0])
+    if post.platform=='twitter' and len(parts)>=3 and parts[1]=='status' and parts[0]!='i':
+        return handle(parts[0])
+    return None
+
+def safe_image(value):
+    if not isinstance(value,str) or len(value)>8192: return None
+    try:
+        u=urlsplit(value)
+        host=u.hostname or ''
+        # The browser requests this directly; no server-side thumbnail proxy.
+        # Limit remote images to known platform CDNs, HTTPS and default port.
+        suffixes=('cdninstagram.com','fbcdn.net','twimg.com','tiktokcdn.com','tiktokcdn-us.com','tiktokcdn-eu.com','tiktokv.com','tiktokv.us','byteoversea.com','ibytedtos.com')
+        if u.scheme=='https' and not u.username and not u.password and u.port in (None,443) and any(host==s or host.endswith('.'+s) for s in suffixes):
+            return value
+    except ValueError: pass
+    return None
+
+def string(*values):
+    return next((v[:30000] for v in values if isinstance(v,str) and v.strip()),None)
+
+def record(post):
+    return {'platform':post.platform,'url':post.url,'kind':post.kind,'username':from_url(post),'username_source':'url' if from_url(post) else None,'display_name':None,'description':None,'thumbnail':None,'images':[],'title':None,'via':None,'metadata_available':False}
+
+def author_dict(value): return value if isinstance(value,dict) else {}
+
+def normalize_yt(post,data):
+    if not isinstance(data,dict): return record(post)
+    result=record(post)
+    entries=data.get('entries')
+    entry=next((x for x in entries if isinstance(x,dict)),{}) if isinstance(entries,list) else {}
+    # A display name or a numeric uploader ID is not necessarily a handle.
+    for item in (data,entry):
+        uid=handle(item.get('uploader_id')) or handle(item.get('channel_id'))
+        if not uid:
+            for key in ('uploader_url','channel_url'):
+                value=item.get(key)
+                if not isinstance(value,str): continue
+                try:
+                    u=urlsplit(value); p=u.path.strip('/').split('/')
+                    allowed={'instagram':('instagram.com',),'twitter':('twitter.com','x.com'),'tiktok':('tiktok.com',),'facebook':('facebook.com',)}[post.platform]
+                    if any(u.hostname==h or (u.hostname or '').endswith('.'+h) for h in allowed) and len(p)==1 and p[0] not in {'profile.php','i','home','watch'}:
+                        uid=handle(p[0])
+                except ValueError: pass
+                if uid: break
+        if uid:
+            result.update(username=uid,username_source='metadata'); break
+    result['display_name']=string(data.get('uploader'),data.get('channel'),entry.get('uploader'))
+    result['description']=string(data.get('description'),entry.get('description'))
+    result['title']=string(data.get('title'),entry.get('title'))
+    result['thumbnail']=safe_image(data.get('thumbnail')) or safe_image(entry.get('thumbnail'))
+    result['metadata_available']=bool(result['description'] or result['thumbnail'] or result['title'] or result['username_source']=='metadata' or result['display_name'])
+    return result
+
+def normalize_gallery(post,data):
+    result=record(post)
+    if not isinstance(data,list): return result
+    for message in data:
+        if not isinstance(message,list) or not message or message[0] not in (2,3): continue
+        # gallery-dl JSON represents Directory/Url messages as [type, ..., metadata].
+        info=message[-1] if isinstance(message[-1],dict) else {}
+        author=author_dict(info.get('author')); user=author_dict(info.get('user')); owner=author_dict(info.get('owner'))
+        candidates=(author.get('username'),author.get('screen_name'),author.get('unique_id'),author.get('uniqueId'),author.get('name') if post.platform=='twitter' and author.get('nick') else None,owner.get('username'),info.get('username'),info.get('screen_name'),user.get('username'),user.get('screen_name'),user.get('unique_id'),user.get('uniqueId'))
+        if result['username_source']!='metadata':
+            uid=next((h for v in candidates if (h:=handle(v))),None)
+            if uid: result.update(username=uid,username_source='metadata')
+        result['display_name']=result['display_name'] or string(author.get('nick'),author.get('display_name'),author.get('nickname'),owner.get('full_name'),user.get('full_name'),user.get('name'),info.get('uploader'))
+        result['description']=result['description'] or string(info.get('description'),info.get('caption'),info.get('content'),info.get('text'),info.get('desc'))
+        result['title']=result['title'] or string(info.get('title'))
+        result['thumbnail']=result['thumbnail'] or safe_image(info.get('display_url')) or safe_image(info.get('thumbnail')) or safe_image(info.get('cover'))
+        media_url=message[1] if len(message)>2 else None
+        extension=str(info.get('extension','')).lower().lstrip('.')
+        img=safe_image(media_url) if message[0]==3 and extension in IMAGE_EXT else None
+        if img and img not in result['images'] and len(result['images'])<30: result['images'].append(img)
+    if not result['thumbnail'] and result['images']: result['thumbnail']=result['images'][0]
+    result['metadata_available']=bool(result['description'] or result['thumbnail'] or result['title'] or result['username_source']=='metadata' or result['display_name'])
+    return result
+
+def fetch_json(cmd):
+    try:
+        proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20,check=False)
+        if proc.returncode or len(proc.stdout)>8*1024*1024: return None
+        return json.loads(proc.stdout.decode('utf-8-sig'))
+    except (OSError, subprocess.TimeoutExpired, ValueError): return None
+
+def inspect_post(post:Post, runner=fetch_json):
+    result=record(post)
+    yt=[sys.executable,'-m','yt_dlp','--ignore-config','--skip-download','--dump-single-json','--no-playlist','--socket-timeout','8','--retries','0','--',post.url]
+    gal=[sys.executable,'-m','gallery_dl','--config-ignore','-j','--range','1-30','--',post.url]
+    engines=[(gal,normalize_gallery),(yt,normalize_yt)] if post.platform in {'instagram','twitter'} or post.kind=='photo' else [(yt,normalize_yt),(gal,normalize_gallery)]
+    for cmd,normalize in engines:
+        data=runner(cmd)
+        parsed=normalize(post,data)
+        for key in ('display_name','description','thumbnail','title'):
+            if not result[key] and parsed[key]:result[key]=parsed[key]
+        if parsed['images']: result['images']=parsed['images']
+        if result['username_source']!='metadata' and parsed['username_source']=='metadata':
+            result.update(username=parsed['username'],username_source='metadata')
+        result['metadata_available'] |= parsed['metadata_available']
+        if result['username_source']=='metadata' and result['description'] and result['thumbnail']:break
+    if result['username']:
+        result['via']='via : @'+result['username']+' ('+LABELS[post.platform]+' user)'
+    return result

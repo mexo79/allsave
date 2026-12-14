@@ -6,10 +6,12 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from platforms import detect
+from metadata import inspect_post
 from engine import download, DownloadError, Options, has_ffmpeg
 
 app=FastAPI(title='AllSave local prototype',docs_url=None,redoc_url=None,openapi_url=None)
 slot=threading.BoundedSemaphore(1)
+preview_slot=threading.BoundedSemaphore(2)
 class Link(BaseModel):
     url: str = Field(max_length=2048)
 class Download(Link):
@@ -36,12 +38,19 @@ def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
 @app.get('/api/health')
 def health():
-    return {'version':'0.2','ffmpeg':has_ffmpeg(),'local_only':True}
+    return {'version':'0.3','ffmpeg':has_ffmpeg(),'local_only':True}
 
 @app.post('/api/detect')
 def identify(body:Link):
     post=parse(body.url)
     return {'platform':post.platform,'kind':post.kind,'url':post.url}
+
+@app.post('/api/preview')
+def preview(body:Link):
+    post=parse(body.url)
+    if not preview_slot.acquire(blocking=False): raise HTTPException(429,'Ön izleme işlemleri yoğun; tekrar dene.')
+    try: return inspect_post(post)
+    finally: preview_slot.release()
 
 @app.post('/api/download')
 def get_media(body:Download):

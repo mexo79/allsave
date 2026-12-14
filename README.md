@@ -1,4 +1,4 @@
-# AllSave v0.2 — yerel geliştirme prototipi
+# AllSave v0.3 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -11,6 +11,13 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U yt-dlp gallery-dl çalıştır.
+
+## v0.3 yenilikleri
+- Link algılandığında otomatik ön izleme isteği: varsa kapak görseli, çoklu fotoğraf görselleri, paylaşan hesabın kullanıcı adı ve gönderi açıklaması gösterilir.
+- Kullanıcı adı, via metni (ör. via : @user3131 (tiktok user)), açıklama ve açıklama + via ayrı ayrı kopyalanabilir.
+- Gerçek kullanıcı adı bulunamazsa TikTok/X doğrudan gönderi adresindeki kullanıcı adı ayrı kaynak etiketiyle gösterilir. Görünen ad veya sayısal kimlik kullanıcı adı olarak uydurulmaz. Açıklama bulunamazsa kopyalama düğmesi gösterilmez.
+- Ön izleme yt-dlp ve gallery-dl çıktılarından en iyi çabayla alınır; her motor 20 saniye ile sınırlıdır. Ön izleme başarısız olsa da indirme denenebilir. Görseller yalnızca izinli CDN adreslerinden doğrudan tarayıcıda yüklenir; video oynatma henüz yok.
+- API: POST /api/preview {"url":"..."}; kullanıcı adı, kaynak, açıklama, via, görseller, metadata_available döner. Canlı platform testleri gereklidir.
 
 ## v0.2 yenilikleri
 - Tüm medya (otomatik), video ve MP3 modları. Video için en iyi mevcut kalite veya 1080/720/480/360p üst sınırı seçilebilir; çözünürlük yükseltilmez. Uygun akış yoksa işlem hata döndürebilir. Video ve MP3 modları yalnızca yt-dlp motorunu kullanır; çoklu gönderide tüm öğeler garanti edilmez.
