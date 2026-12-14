@@ -1,4 +1,4 @@
-# AllSave v0.6 — yerel geliştirme prototipi
+# AllSave v0.7 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -11,6 +11,11 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.
+
+## v0.7 Instagram açık gönderi motoru
+- Standart Instagram /p/ bağlantılarında tüm medya modu ve ön izleme artık public_ig modülünü kullanır. Yalnızca herkese açık gönderi HTML sayfasının sunduğu gömülü JSON içindeki tam albüm listesi okunur. Özel API, tarayıcı çerezi, giriş bilgisi veya harici indirme servisi kullanılmaz.
+- Fotoğraf/video öğeleri albüm sırasıyla ayrı dosyalara alınır; sunulan en yüksek piksel alanlı aday seçilir. Eksik albüm, izinli CDN dışı adres, erişim hatası veya yönlendirme durumunda işlem durur. Kısıtlamalar aşılmaz. Kısa paylaşım linkleri ve Reels önceki motorlarını korur.
+- 401/Unauthorized hata sınıflandırması düzeltildi. Canlı Instagram desteği henüz doğrulanmadı; sayfa anonim ziyaretçiye tam albüm verisini sunmazsa bu yöntem de çalışmaz. Yerel prototiptir; sunucuya açmadan önce ağ izolasyonu ve izin kontrolleri gereklidir.
 
 ## v0.6 Instagram albüm düzeltmeleri
 - Mobil ve kullanıcı adı içeren Instagram gönderi adresleri standart tekil URL'ye dönüştürülür; img_index gibi takip/seçim parametreleri temizlenir.

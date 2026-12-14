@@ -10,8 +10,9 @@ class InstagramTests(unittest.TestCase):
         self.assertEqual(detect('https://instagram.com/reels/ABC').url,'https://www.instagram.com/reel/ABC/')
     def test_album_command(self):
         p=detect('https://instagram.com/p/ABC')
-        self.assertEqual(order(p),('gallery_dl',))
+        self.assertEqual(order(p),('public_ig',))
         self.assertEqual(order(p,Options('video')),('yt_dlp',))
+        self.assertIn('public_ig',command('public_ig',p,Path('out')))
         args=command('gallery_dl',p,Path('out'))
         self.assertIn('extractor.instagram.order-files=asc',args)
         self.assertIn('extractor.instagram.videos=merged',args)
@@ -32,3 +33,5 @@ class InstagramTests(unittest.TestCase):
         self.assertEqual(classify_error('HTTP 429 Too Many Requests'),'rate_limit')
         self.assertEqual(classify_error('No module named gallery_dl'),'installation')
         self.assertEqual(classify_error('HTTP 404'),'unavailable')
+        self.assertEqual(classify_error('HTTP 401 Unauthorized'),'access')
+        self.assertEqual(classify_error('ALLSAVE_PUBLIC_IG:missing_media'),'missing_media')

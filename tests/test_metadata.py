@@ -12,7 +12,7 @@ class MetadataTests(unittest.TestCase):
     def test_instagram_gallery(self):
         post=detect('https://instagram.com/p/ABC')
         data=[[2,'',{'owner':{'username':'photo.user'},'caption':'Açıklama'}],[3,'https://s.cdninstagram.com/one.jpg',{'extension':'jpg'}],[3,'https://s.cdninstagram.com/two.jpg',{'extension':'jpg'}]]
-        r=inspect_post(post,lambda cmd:data if cmd[2]=='gallery_dl' else None)
+        r=inspect_post(post,lambda cmd:data if cmd[2]=='public_ig' else None)
         self.assertEqual(r['via'],'via : @photo.user (instagram user)')
         self.assertEqual(r['description'],'Açıklama')
         self.assertEqual(len(r['images']),2)

@@ -25,10 +25,12 @@ class EngineFailure(Exception):
 
 def classify_error(message):
     s=message.casefold()
+    m=re.search(r'allsave_public_ig:(access|rate_limit|unavailable|redirect|missing_media|network|size|unsupported)\b',s)
+    if m:return m[1]
     if any(x in s for x in ('429','too many requests','rate limit','rate-limit','please wait a few minutes')): return 'rate_limit'
     if any(x in s for x in ('redirect to login','accounts/login','login required','login is required','requires login','log in to','sign in to','authentication required','private account','private content','cookies required')): return 'access'
     if any(x in s for x in ('404','not found','unavailable','does not exist','deleted')): return 'unavailable'
-    if any(x in s for x in ('403','forbidden','access denied')): return 'access'
+    if any(x in s for x in ('401','unauthorized','403','forbidden','access denied')): return 'access'
     if any(x in s for x in ('no module named','unrecognized arguments','unknown option')): return 'installation'
     return 'unknown'
 
@@ -36,6 +38,10 @@ ERROR_MESSAGES={
     'rate_limit':'Platform geçici istek sınırı uyguluyor (429). Bir süre sonra tekrar dene.',
     'access':'Platform gönderiye anonim erişim vermiyor veya giriş istiyor. Uygulama erişim kısıtlarını aşmaz. İzinli ve erişilebilir bir gönderi dene.',
     'unavailable':'Gönderi bulunamadı veya artık erişilebilir değil.',
+    'redirect':'Instagram herkese açık gönderi adresini başka bir sayfaya yönlendirdi. Erişim sağlanamadı.',
+    'missing_media':'Instagram herkese açık sayfada tam medya listesini sunmadı. Albüm eksik indirilmeyecek.',
+    'network':'Instagram sayfasına veya medya sunucusuna erişilemedi.',
+    'size':'Dosya boyutu sınırı aşıldı.',
     'installation':'İndirme motoru eksik veya uyumsuz. update-engines.bat dosyasını çalıştır.',
 }
 
@@ -56,12 +62,15 @@ def order(post, options=Options()):
     if post.platform=='youtube' or options.mode!='all': return ('yt_dlp',)
     if post.kind=='video': return ('yt_dlp','gallery_dl')
     # A /p/ URL may be a mixed carousel. A video-only fallback can silently omit photos.
-    if post.platform=='instagram' and post.kind in {'post','short'}: return ('gallery_dl',)
+    if post.platform=='instagram' and post.kind=='post': return ('public_ig',)
+    if post.platform=='instagram' and post.kind=='short': return ('gallery_dl',)
     if post.kind=='photo': return ('gallery_dl',)
     return ('gallery_dl','yt_dlp') if post.platform in {'instagram','twitter'} else ('yt_dlp','gallery_dl')
 
 def command(engine, post, folder, options=Options(), ffmpeg=None):
     if ffmpeg is None: ffmpeg=has_ffmpeg()
+    if engine=='public_ig':
+        return [sys.executable,'-m','public_ig','--directory',str(folder),'--max-bytes',str(MAX_BYTES),'--',post.url]
     if engine=='yt_dlp':
         args=[sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--socket-timeout','15','--retries','1','--max-filesize',str(MAX_BYTES),'--no-progress','--restrict-filenames','-o',str(folder/'%(id)s_%(autonumber)s.%(ext)s')]
         if post.platform=='youtube': args+=['--match-filter','live_status != is_live & live_status != is_upcoming']
@@ -128,7 +137,7 @@ def collect(post: Post, runner=run, options=Options()):
             if len(files)>MAX_FILES or sum(p.stat().st_size for p in files)>MAX_BYTES:
                 raise DownloadError(f'Çıktı sınırı aşıldı: {MAX_MIB} MiB veya {MAX_FILES} dosya.')
             return root,files
-        for reason in ('rate_limit','access','unavailable','installation'):
+        for reason in ('rate_limit','access','unavailable','installation','redirect','missing_media','network','size'):
             if reason in failures: raise DownloadError(ERROR_MESSAGES[reason])
         if timed_out:
             raise DownloadError('İndirme zaman aşımına uğradı. Daha sonra tekrar dene.')
