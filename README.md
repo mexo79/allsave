@@ -1,4 +1,4 @@
-# AllSave v0.4 — yerel geliştirme prototipi
+# AllSave v0.5 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -10,7 +10,16 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 5. İzinli bir gönderi linkini yapıştır; platform algılanınca indirme iznini onaylayıp İndir'e bas.
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
-FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U yt-dlp gallery-dl çalıştır.
+FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.
+
+## v0.5 yenilikleri
+- YouTube normal video, Shorts, youtu.be, embed ve tamamlanmış yayınların tekil video bağlantıları tanınır. Oynatma listesi ve kanal toplu indirme yok; aktif/canlı ve planlanmış yayınlar indirme filtresiyle reddedilir.
+- YouTube kapak görseli, açıklaması ve gerçek @kanal kullanıcı adı mevcutsa kopyalama desteği var.
+- 1440p ve 2160p kalite üst sınırları eklendi. Orijinal videonun sunulan akışlarıyla sınırlıdır. Yüksek kalite için FFmpeg gerekir.
+- yt-dlp[default] bağımlılığı EJS paketini de kurar. Tam YouTube desteği için ayrıca Deno (güncel sürüm) PATH üzerinde bulunmalıdır. Deno Windows kurulumu: https://docs.deno.com/runtime/getting_started/installation/ . Durum arayüzde gösterilir. YouTube indirme erişimi platforma bağlıdır; canlı platform testleri henüz yapılmadı.
+- Çıktı boyutu varsayılan 2048 MiB (2 GiB); motor zaman aşımı 1800 saniye. PowerShell'de sunucuyu başlatmadan önce örneğin `$env:ALLSAVE_MAX_MB="4096"` ve `$env:ALLSAVE_TIMEOUT_SECONDS="3600"` kullanarak değiştirebilirsin. Boyut aralığı 1–16384 MiB, süre 100–7200 saniye. Ayarlar uygulama yeniden başlatıldığında okunur.
+- Sınır nihai çıktı toplamına uygulanır; ayrı akışlar ve dönüştürme sırasında daha fazla disk alanı gerekebilir. Bu bir disk kotası değildir. Yalnızca yerel kullanım içindir.
+- YouTube'dan yalnızca hizmetin izin verdiği veya gerekli izinlerin alındığı içerikleri indir: https://www.youtube.com/t/terms .
 
 ## v0.4 yenilikleri
 - Web arayüzünde ZIP yerine ayrı medya dosyaları varsayılan oldu. İndirme izni onaylandıktan sonra Medyaları hazırla ile gerçek dosyalar yerel geçici alana alınır. Fotoğrafların ön izlemesini görüp tek tek seçim yapabilir, tümünü seçebilir, seçilenleri ayrı ayrı indirebilirsin.
@@ -34,12 +43,12 @@ FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçala
 
 ## API
 - POST /api/detect JSON: {"url":"https://x.com/user/status/123"}. Platform, URL ve tahmini gönderi türü döner.
-- POST /api/download JSON: {"url":"...","authorized":true}. İsteğe bağlı mode (all/video/mp3) ve quality (best/1080/720/480/360; best dışı yalnızca video için). Tek medya veya çoklu medya ZIP yanıtı.
+- POST /api/download JSON: {"url":"...","authorized":true}. İsteğe bağlı mode (all/video/mp3) ve quality (best/2160/1440/1080/720/480/360; best dışı yalnızca video için). Tek medya veya çoklu medya ZIP yanıtı.
 - GET /api/health sürüm ve FFmpeg durumunu döndürür. İzin kutusu bir kullanıcı beyanıdır; hak doğrulaması yapmaz.
-- Her motor en çok 100 saniye çalışır. Çıktıda 30 medya ve 200 MiB sınırı vardır; bu bir çalışma anı disk kotası değildir. Aynı anda bir indirme işi çalışır.
+- Her indirme motoru varsayılan 1800 saniye çalışır. Çıktıda 30 medya ve varsayılan 2048 MiB sınırı vardır; bu bir çalışma anı disk kotası değildir. Aynı anda bir indirme işi çalışır.
 
 ## Durum
-- Instagram gönderi/reel, TikTok video/foto/kısa link, Twitter/X status, Facebook video/reel/gönderi/foto/kısa link biçimleri tanınır.
+- Instagram gönderi/reel, TikTok video/foto/kısa link, Twitter/X status, Facebook video/reel/gönderi/foto/kısa link ve YouTube video/Shorts biçimleri tanınır.
 - Link biçimini tanımak medyanın erişilebilir olduğunu göstermez. Post veya short türünün gerçek medya biçimi ancak motor çalıştığında belirlenir.
 - Video için yt-dlp; fotoğraf için gallery-dl; karışık gönderilerde uygun motor sırası ve alternatif motor. Gerçek medya desteği henüz test edilmedi.
 - Özel, giriş gerektiren, ücretli veya erişimi engellenen içeriklere erişim sağlama özelliği yoktur; hesap bilgisi/cookie istenmez. Hikâye, profil toplu indirme, uygulama mağazası paketleri, arka plan kuyruğu ve kalıcı depolama henüz yok.

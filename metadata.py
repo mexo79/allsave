@@ -6,7 +6,7 @@ import sys
 from urllib.parse import urlsplit
 from platforms import Post, detect
 
-LABELS={'instagram':'instagram','tiktok':'tiktok','twitter':'twitter','facebook':'facebook'}
+LABELS={'youtube':'youtube','instagram':'instagram','tiktok':'tiktok','twitter':'twitter','facebook':'facebook'}
 HANDLE=re.compile(r'[A-Za-z0-9_.]{1,100}')
 IMAGE_EXT={'jpg','jpeg','png','webp','avif','gif'}
 
@@ -31,7 +31,7 @@ def safe_image(value):
         host=u.hostname or ''
         # The browser requests this directly; no server-side thumbnail proxy.
         # Limit remote images to known platform CDNs, HTTPS and default port.
-        suffixes=('cdninstagram.com','fbcdn.net','twimg.com','tiktokcdn.com','tiktokcdn-us.com','tiktokcdn-eu.com','tiktokv.com','tiktokv.us','byteoversea.com','ibytedtos.com')
+        suffixes=('ytimg.com','cdninstagram.com','fbcdn.net','twimg.com','tiktokcdn.com','tiktokcdn-us.com','tiktokcdn-eu.com','tiktokv.com','tiktokv.us','byteoversea.com','ibytedtos.com')
         if u.scheme=='https' and not u.username and not u.password and u.port in (None,443) and any(host==s or host.endswith('.'+s) for s in suffixes):
             return value
     except ValueError: pass
@@ -52,15 +52,15 @@ def normalize_yt(post,data):
     entry=next((x for x in entries if isinstance(x,dict)),{}) if isinstance(entries,list) else {}
     # A display name or a numeric uploader ID is not necessarily a handle.
     for item in (data,entry):
-        uid=handle(item.get('uploader_id')) or handle(item.get('channel_id'))
+        uid=(handle(item.get('uploader_id')) if isinstance(item.get('uploader_id'),str) and item['uploader_id'].startswith('@') else None) if post.platform=='youtube' else (handle(item.get('uploader_id')) or handle(item.get('channel_id')))
         if not uid:
             for key in ('uploader_url','channel_url'):
                 value=item.get(key)
                 if not isinstance(value,str): continue
                 try:
                     u=urlsplit(value); p=u.path.strip('/').split('/')
-                    allowed={'instagram':('instagram.com',),'twitter':('twitter.com','x.com'),'tiktok':('tiktok.com',),'facebook':('facebook.com',)}[post.platform]
-                    if any(u.hostname==h or (u.hostname or '').endswith('.'+h) for h in allowed) and len(p)==1 and p[0] not in {'profile.php','i','home','watch'}:
+                    allowed={'youtube':('youtube.com',),'instagram':('instagram.com',),'twitter':('twitter.com','x.com'),'tiktok':('tiktok.com',),'facebook':('facebook.com',)}[post.platform]
+                    if any(u.hostname==h or (u.hostname or '').endswith('.'+h) for h in allowed) and len(p)==1 and p[0] not in {'profile.php','i','home','watch'} and (post.platform!='youtube' or p[0].startswith('@')):
                         uid=handle(p[0])
                 except ValueError: pass
                 if uid: break
@@ -109,6 +109,7 @@ def inspect_post(post:Post, runner=fetch_json):
     yt=[sys.executable,'-m','yt_dlp','--ignore-config','--skip-download','--dump-single-json','--no-playlist','--socket-timeout','8','--retries','0','--',post.url]
     gal=[sys.executable,'-m','gallery_dl','--config-ignore','-j','--range','1-30','--',post.url]
     engines=[(gal,normalize_gallery),(yt,normalize_yt)] if post.platform in {'instagram','twitter'} or post.kind=='photo' else [(yt,normalize_yt),(gal,normalize_gallery)]
+    if post.platform=='youtube': engines=[(yt,normalize_yt)]
     for cmd,normalize in engines:
         data=runner(cmd)
         parsed=normalize(post,data)

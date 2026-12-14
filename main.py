@@ -7,7 +7,7 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from platforms import detect
 from metadata import inspect_post
-from engine import download, collect, DownloadError, Options, has_ffmpeg, IMAGES
+from engine import download, collect, DownloadError, Options, has_ffmpeg, IMAGES, MAX_MIB, TIMEOUT_SECONDS
 from prepared import PreparedStore
 
 app=FastAPI(title='AllSave local prototype',docs_url=None,redoc_url=None,openapi_url=None)
@@ -19,7 +19,7 @@ class Link(BaseModel):
 class Download(Link):
     authorized: bool = False
     mode: Literal['all','video','mp3'] = 'all'
-    quality: Literal['best','1080','720','480','360'] = 'best'
+    quality: Literal['best','2160','1440','1080','720','480','360'] = 'best'
 
 @app.middleware('http')
 async def local_only(request: Request, call_next):
@@ -40,7 +40,7 @@ def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
 @app.get('/api/health')
 def health():
-    return {'version':'0.4','ffmpeg':has_ffmpeg(),'local_only':True}
+    return {'version':'0.5','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
 
 @app.post('/api/detect')
 def identify(body:Link):

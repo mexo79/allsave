@@ -7,7 +7,7 @@ from engine import DownloadError
 class ApiTests(unittest.TestCase):
     def setUp(self):self.client=TestClient(app)
     def test_health(self):
-        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.4')
+        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.5')
     def test_detect(self):
         r=self.client.post('/api/detect',json={'url':'https://x.com/u/status/123?s=1'})
         self.assertEqual(r.json()['platform'],'twitter')
@@ -65,3 +65,9 @@ class ApiTests(unittest.TestCase):
         with patch('main.collect') as mock:
             r=self.client.post('/api/prepare',json={'url':'https://instagram.com/p/ABC'})
             self.assertEqual(r.status_code,400);mock.assert_not_called()
+
+    def test_youtube_detect_and_health(self):
+        r=self.client.post('/api/detect',json={'url':'https://youtu.be/AbCdEf123_-?si=abc'})
+        self.assertEqual(r.status_code,200);self.assertEqual(r.json()['platform'],'youtube')
+        self.assertEqual(r.json()['url'],'https://www.youtube.com/watch?v=AbCdEf123_-')
+        self.assertIn('max_mib',self.client.get('/api/health').json())

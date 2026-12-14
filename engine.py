@@ -1,12 +1,18 @@
 from pathlib import Path
-import subprocess, sys, tempfile, shutil, zipfile, logging, re
+import subprocess, sys, tempfile, shutil, zipfile, logging, re, os
 from dataclasses import dataclass
 from platforms import Post
 
 IMAGES={'.jpg','.jpeg','.png','.webp','.gif','.avif'}
 VIDEOS={'.mp4','.webm','.mkv','.mov','.m4v'}
 MEDIA=IMAGES|VIDEOS|{'.mp3','.m4a','.ogg'}
-MAX_BYTES=200*1024*1024
+def env_int(name,default,low,high):
+    try: return min(high,max(low,int(os.environ.get(name,default))))
+    except (TypeError,ValueError): return default
+
+MAX_MIB=env_int('ALLSAVE_MAX_MB',2048,1,16384)
+MAX_BYTES=MAX_MIB*1024*1024
+TIMEOUT_SECONDS=env_int('ALLSAVE_TIMEOUT_SECONDS',1800,100,7200)
 MAX_FILES=30
 logger=logging.getLogger('allsave')
 
@@ -17,7 +23,7 @@ class Options:
     mode: str='all'
     quality: str='best'
     def __post_init__(self):
-        if self.mode not in {'all','video','mp3'} or self.quality not in {'best','1080','720','480','360'}:
+        if self.mode not in {'all','video','mp3'} or self.quality not in {'best','2160','1440','1080','720','480','360'}:
             raise ValueError('Geçersiz indirme seçeneği.')
         if self.mode!='video' and self.quality!='best':
             raise ValueError('Kalite seçimi yalnızca video modunda kullanılabilir.')
@@ -26,7 +32,7 @@ def has_ffmpeg():
     return bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))
 
 def order(post, options=Options()):
-    if options.mode!='all': return ('yt_dlp',)
+    if post.platform=='youtube' or options.mode!='all': return ('yt_dlp',)
     if post.kind=='video': return ('yt_dlp','gallery_dl')
     if post.kind=='photo': return ('gallery_dl',)
     return ('gallery_dl','yt_dlp') if post.platform in {'instagram','twitter'} else ('yt_dlp','gallery_dl')
@@ -34,7 +40,8 @@ def order(post, options=Options()):
 def command(engine, post, folder, options=Options(), ffmpeg=None):
     if ffmpeg is None: ffmpeg=has_ffmpeg()
     if engine=='yt_dlp':
-        args=[sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--socket-timeout','15','--retries','1','--max-filesize','200M','--no-progress','--restrict-filenames','-o',str(folder/'%(id)s_%(autonumber)s.%(ext)s')]
+        args=[sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--socket-timeout','15','--retries','1','--max-filesize',str(MAX_BYTES),'--no-progress','--restrict-filenames','-o',str(folder/'%(id)s_%(autonumber)s.%(ext)s')]
+        if post.platform=='youtube': args+=['--match-filter','live_status != is_live & live_status != is_upcoming']
         if options.mode=='mp3':
             args+=['-f','ba/b','-x','--audio-format','mp3','--audio-quality','0']
         elif options.mode=='video':
@@ -48,7 +55,7 @@ def command(engine, post, folder, options=Options(), ffmpeg=None):
 
 def run(cmd):
     # Keep external URLs, tokens and remote response text out of logs.
-    return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=100, check=False).returncode
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=TIMEOUT_SECONDS, check=False).returncode
 
 def natural_key(path):
     return tuple((0,int(x)) if x.isdigit() else (1,x.casefold()) for x in re.split(r'(\d+)',str(path)))
@@ -79,11 +86,11 @@ def collect(post: Post, runner=run, options=Options()):
             files=sorted((p for p in folder.rglob('*') if p.is_file() and not p.is_symlink() and p.suffix.lower() in allowed and p.stat().st_size>0),key=natural_key)
             if not files: continue
             if len(files)>MAX_FILES or sum(p.stat().st_size for p in files)>MAX_BYTES:
-                raise DownloadError('Dosya boyutu veya adet sınırı aşıldı.')
+                raise DownloadError(f'Çıktı sınırı aşıldı: {MAX_MIB} MiB veya {MAX_FILES} dosya.')
             return root,files
         if timed_out:
             raise DownloadError('İndirme zaman aşımına uğradı. Daha sonra tekrar dene.')
-        raise DownloadError('Medya alınamadı. Gönderi erişilemez, seçilen kalite mevcut değil veya platform desteği değişmiş olabilir.')
+        raise DownloadError('Medya alınamadı. Gönderi erişilemez, seçilen kalite mevcut değil, boyut sınırı aşılmış veya platform desteği değişmiş olabilir.')
     except BaseException:
         shutil.rmtree(root,ignore_errors=True)
         raise

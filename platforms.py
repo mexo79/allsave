@@ -10,6 +10,7 @@ class Post:
     kind: str
 
 HOSTS = {
+    'youtube': {'youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtu.be'},
     'instagram': {'instagram.com','www.instagram.com','m.instagram.com'},
     'tiktok': {'tiktok.com','www.tiktok.com','m.tiktok.com','vm.tiktok.com','vt.tiktok.com'},
     'twitter': {'x.com','www.x.com','twitter.com','www.twitter.com','mobile.twitter.com'},
@@ -34,7 +35,19 @@ def detect(raw: str) -> Post:
     query = parse_qs(u.query)
     kept = {}
     kind = None
-    if platform == 'instagram':
+    if platform == 'youtube':
+        video_id=None
+        if host=='youtu.be':
+            video_id=path.lstrip('/')
+        elif path=='/watch':
+            ids=query.get('v',[])
+            if len(ids)==1: video_id=ids[0]
+        else:
+            match=re.fullmatch(r'/(?:shorts|embed|live)/([A-Za-z0-9_-]{11})',path)
+            if match: video_id=match[1]
+        if video_id and re.fullmatch(r'[A-Za-z0-9_-]{11}',video_id):
+            return Post('youtube',urlunsplit(('https','www.youtube.com','/watch',urlencode({'v':video_id}),'')),'video')
+    elif platform == 'instagram':
         m = re.fullmatch(r'/(p|reel|reels|tv)/[A-Za-z0-9_-]+', path)
         if m: kind = 'video' if m[1] != 'p' else 'post'
         elif re.fullmatch(r'/share/(?:reel/|p/)?[A-Za-z0-9_-]+',path): kind='short'
