@@ -214,10 +214,47 @@ def split_segments(segments, duration):
     return [dict(start=max(0, r["start"]), end=min(duration, r["end"]), text=r["text"])
             for r in rows if r["text"] and min(duration, r["end"]) > max(0, r["start"])]
 
+@lru_cache(maxsize=1)
+def english_turkish_model():
+    import argostranslate.package as packages
+    import argostranslate.translate as translate
+    if not any(p.from_code == "en" and p.to_code == "tr" for p in packages.get_installed_packages()):
+        packages.update_package_index()
+        package = next((p for p in packages.get_available_packages()
+                        if p.from_code == "en" and p.to_code == "tr"), None)
+        if package is None:
+            raise RuntimeError("English-Turkish model unavailable")
+        packages.install_from_path(package.download())
+    return translate.get_translation_from_codes("en", "tr")
+
+def turkish_rows(segments, duration, translator):
+    """Translate whole speech segments, not isolated groups of six words.
+    Long translated cues are divided proportionally within their source interval."""
+    import textwrap
+    result = []
+    for seg in segments:
+        start, end = max(0, seg.start), min(duration, seg.end)
+        if not seg.text.strip() or end <= start:
+            continue
+        text = " ".join(translator.translate(seg.text.strip()).split())
+        if not text:
+            raise RuntimeError("Empty translated segment")
+        chunks = textwrap.wrap(text, width=72, break_long_words=True, break_on_hyphens=False)
+        total = sum(len(c) for c in chunks)
+        offset = 0
+        for i, chunk in enumerate(chunks):
+            t0 = start + (end-start)*offset/total
+            offset += len(chunk)
+            t1 = end if i == len(chunks)-1 else start + (end-start)*offset/total
+            result.append({"start": t0, "end": t1, "text": chunk})
+    return result
+
 @app.post("/api/transcribe")
 def transcribe(file: UploadFile = File(...), language: str = Form("auto"), target: str = Form("original")):
-    if language not in LANGUAGES or target not in {"original", "en"}:
+    if language not in LANGUAGES or target not in {"original", "en", "tr"}:
         raise HTTPException(400, "Geçersiz dil.")
+    if target == "tr" and language not in {"auto", "en", "tr"}:
+        raise HTTPException(400, "Türkçe çeviri şu an İngilizce konuşmalar için destekleniyor.")
     if not slot.acquire(False):
         raise HTTPException(429, "Başka işlem sürüyor.")
     try:
@@ -230,11 +267,25 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
                     language=None if language == "auto" else language,
                     task="translate" if target == "en" else "transcribe",
                     word_timestamps=True, vad_filter=True)
-                rows = split_segments(segments, duration)
+                segments = list(segments)
             except Exception as exc:
                 raise HTTPException(503, "Konuşma modeli çalışmadı. İlk kullanımda internet ve model kurulumu gerekir.") from exc
+            if target == "tr" and info.language not in {"en", "tr"}:
+                raise HTTPException(422, "Türkçe çeviri şu an İngilizce konuşmalar için destekleniyor.")
+            if target == "tr" and info.language == "en" and segments:
+                try:
+                    translator = english_turkish_model()
+                    if translator is None:
+                        raise RuntimeError("Translation model unavailable")
+                    rows = turkish_rows(segments, duration, translator)
+                except Exception as exc:
+                    raise HTTPException(503, "Türkçe çeviri çalışmadı. İlk kullanımda çeviri modelinin indirilmesi gerekir.") from exc
+            else:
+                rows = split_segments(segments, duration)
             x, y, faces = suggested_position(root, path, duration)
-            return {"segments": rows, "language": info.language, "x": x, "y": y, "faces": faces}
+            return {"segments": rows, "language": info.language,
+                    "subtitle_language": info.language if target == "original" else target,
+                    "x": x, "y": y, "faces": faces}
     finally:
         slot.release()
 
