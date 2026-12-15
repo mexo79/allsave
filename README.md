@@ -111,3 +111,6 @@ python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
 
 Kaynaklar: https://github.com/yt-dlp/yt-dlp ve https://github.com/mikf/gallery-dl
+
+## iOS öncelikli geliştirme
+İlk yerel iOS prototipi ve Windows başlatma adımları: [mobile/README.md](mobile/README.md). Web sürümü korunur; sosyal medya indirme yetkileri, gerçek cihaz ve App Store testleri tamamlanmadan yayın yapılmaz.
