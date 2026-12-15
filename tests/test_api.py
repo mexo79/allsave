@@ -7,7 +7,7 @@ from engine import DownloadError
 class ApiTests(unittest.TestCase):
     def setUp(self):self.client=TestClient(app)
     def test_health(self):
-        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.8')
+        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.9')
     def test_detect(self):
         r=self.client.post('/api/detect',json={'url':'https://x.com/u/status/123?s=1'})
         self.assertEqual(r.json()['platform'],'twitter')
@@ -71,3 +71,27 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(r.status_code,200);self.assertEqual(r.json()['platform'],'youtube')
         self.assertEqual(r.json()['url'],'https://www.youtube.com/watch?v=AbCdEf123_-')
         self.assertIn('max_mib',self.client.get('/api/health').json())
+
+    def test_browser_attachment_and_head(self):
+        root=Path(tempfile.mkdtemp());media=root/'reel.mp4';media.write_bytes(b'video-data')
+        with patch('main.collect',return_value=(root,[media])):
+            r=self.client.post('/api/prepare',json={'url':'https://instagram.com/reel/ABC','authorized':True})
+        self.assertEqual(r.status_code,200)
+        data=r.json();token=data['token'];url=data['items'][0]['download_url']
+        try:
+            head=self.client.head(url,headers={'origin':'null'})
+            self.assertEqual(head.status_code,200)
+            self.assertEqual(head.content,b'')
+            self.assertEqual(head.headers['content-length'],str(len(b'video-data')))
+            for headers in ({'origin':'null'},{'origin':'http://127.0.0.1:8765'},{}):
+                result=self.client.get(url,headers=headers)
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.content,b'video-data')
+                self.assertEqual(result.headers['content-type'],'video/mp4')
+                self.assertIn('attachment',result.headers['content-disposition'])
+            self.assertEqual(self.client.get(url,headers={'origin':'https://evil.example'}).status_code,403)
+            self.assertEqual(self.client.get('/api/health',headers={'origin':'null'}).status_code,403)
+            self.assertEqual(self.client.delete('/api/prepared/'+token,headers={'origin':'null'}).status_code,403)
+            media.unlink()
+            self.assertEqual(self.client.get(url).status_code,404)
+        finally:self.client.delete('/api/prepared/'+token)

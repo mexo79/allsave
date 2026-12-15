@@ -1,5 +1,5 @@
 from pathlib import Path
-import shutil, threading
+import shutil, threading, re
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -28,7 +28,10 @@ async def local_only(request: Request, call_next):
     if request.headers.get('host') not in {'127.0.0.1:8765','localhost:8765','testserver'}:
         return JSONResponse({'detail':'Yalnızca yerel kullanım.'},status_code=403)
     origin=request.headers.get('origin')
-    if origin and origin not in {'http://127.0.0.1:8765','http://localhost:8765'}:
+    # Browser attachment requests can have an opaque Origin. Restrict this
+    # exception to reads of an unguessable, short-lived prepared-file token.
+    attachment_read=(request.method in {'GET','HEAD'} and re.fullmatch(r'/api/prepared/[A-Za-z0-9_-]{32}/[1-9][0-9]*',request.url.path))
+    if origin and origin not in {'http://127.0.0.1:8765','http://localhost:8765'} and not (origin=='null' and attachment_read):
         return JSONResponse({'detail':'İstek kaynağı reddedildi.'},status_code=403)
     return await call_next(request)
 
@@ -41,7 +44,7 @@ def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
 @app.get('/api/health')
 def health():
-    return {'version':'0.8','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
+    return {'version':'0.9','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
 
 @app.post('/api/detect')
 def identify(body:Link):
@@ -79,17 +82,21 @@ def prepare(body:Download):
         if root: shutil.rmtree(root,ignore_errors=True)
         slot.release()
 
-@app.get('/api/prepared/{token}/{index}')
+@app.api_route('/api/prepared/{token}/{index}',methods=['GET','HEAD'])
 def prepared_file(token:str,index:int,preview:bool=False):
     item=prepared.acquire(token,index)
     if not item: raise HTTPException(404,'Dosya bulunamadı veya hazırlama süresi doldu.')
     path,name=item
+    if not path.is_file():
+        prepared.release(token)
+        raise HTTPException(404,'Geçici dosya artık mevcut değil. Medyaları yeniden hazırla.')
     suffix=path.suffix.lower()
     if preview and suffix not in IMAGES:
         prepared.release(token)
         raise HTTPException(400,'Bu dosya için görsel ön izleme yok.')
     image_types={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif','.avif':'image/avif'}
-    return FileResponse(path,filename=name,media_type=image_types.get(suffix,'application/octet-stream') if preview else 'application/octet-stream',content_disposition_type='inline' if preview else 'attachment',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'},background=BackgroundTask(prepared.release,token))
+    media_types={**image_types,'.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime','.m4v':'video/mp4','.mp3':'audio/mpeg','.m4a':'audio/mp4','.ogg':'audio/ogg'}
+    return FileResponse(path,filename=name,media_type=media_types.get(suffix,'application/octet-stream'),content_disposition_type='inline' if preview else 'attachment',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'},background=BackgroundTask(prepared.release,token))
 
 @app.delete('/api/prepared/{token}')
 def discard_prepared(token:str):

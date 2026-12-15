@@ -1,4 +1,4 @@
-# AllSave v0.8 — yerel geliştirme prototipi
+# AllSave v0.9 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -11,6 +11,12 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.
+
+## v0.9 Tarayıcıya dosya aktarımı
+- 100 MiB ve altındaki hazırlanan dosyalar aynı kaynaklı fetch ile alınır, HTTP durumu ve boyutu doğrulandıktan sonra yerel Blob bağlantısı ile kaydetme başlatılır. Daha büyük dosyalarda bellek kullanımını sınırlamak için HEAD kontrolü ve doğrudan indirme kullanılır.
+- Tekil ve toplu indirme aynı doğrulama yolunu kullanır. ZIP yoktur. Klasöre kaydetme akış tabanlı kalır.
+- Hazırlanan dosyalara HEAD desteği, gerçek medya MIME türleri ve kayıp geçici dosya için 404 eklendi. Opaque Origin (null) yalnızca tahmin edilemeyen, süreli dosya bağlantılarının GET/HEAD isteklerinde kabul edilir; diğer kaynak ve host kontrolleri korunur.
+- Tarayıcı kaydetmeyi engelleyebilir; arayüz diske kesin kaydedildiğini iddia etmez. Gerçek tarayıcı testi gereklidir. Instagram motorları değiştirilmedi.
 
 ## v0.8 Reels düzeltmesi
 - /share/reel/ adresleri artık profil adı içeren normal Reel adresleri ile karıştırılmaz; yt-dlp'ye yönlendirilir.
