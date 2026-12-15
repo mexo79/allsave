@@ -11,9 +11,29 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from creator_api import app, make_ass, ass_time, turkish_rows, read_speech_wav, execute_reporting
+from creator_api import app, make_ass, ass_time, turkish_rows, read_speech_wav, execute_reporting, name_spans, translate_preserving_names
 
 class CreatorTests(unittest.TestCase):
+    def test_proper_name_detection(self):
+        text="I met John Smith in New York with MrBeast and @creator."
+        names=[text[a:b] for a,b in name_spans(text)]
+        self.assertEqual(names,["John Smith","New York","MrBeast","@creator."])
+
+    def test_name_markers_restored(self):
+        text="I met John Smith."
+        translator=SimpleNamespace(translate=lambda value:value.replace("I met","Tanıştım"))
+        self.assertEqual(translate_preserving_names(text,translator),"Tanıştım John Smith.")
+
+    def test_manual_names_survive_marker_loss(self):
+        text="I watched apple yesterday."
+        translator=SimpleNamespace(translate=lambda value: "Çevrilmiş metin")
+        translated=translate_preserving_names(text,translator,("Apple",),False)
+        self.assertIn("apple",translated)
+        self.assertNotIn("ZXQ",translated)
+
+    def test_common_initial_not_protected(self):
+        self.assertEqual(name_spans("Good morning. I am here."),[])
+
     def test_translation_preserves_interval(self):
         seg=SimpleNamespace(start=2.0,end=6.0,text="Hello world. Nice to see you.")
         translator=SimpleNamespace(translate=lambda text: "Merhaba dünya. Seni görmek güzel.")
