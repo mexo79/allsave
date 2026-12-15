@@ -417,7 +417,84 @@ def english_turkish_model():
         packages.install_from_path(package.download())
     return translate.get_translation_from_codes("en", "tr")
 
-def turkish_rows(segments, duration, translator):
+# Conservative capitalization heuristic, not a full named-entity model.
+NAME_WORD = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:[-'][A-Za-z0-9]+)*\b")
+COMMON_INITIAL = set("I A An The This That These Those He She It We They You My Your His Her Our Their In On At To For From With And But Or So If When Where Why What How Who Is Are Was Were Do Does Did Have Has Had Can Could Would Should Will May Might Must Not No Yes Well Now Then Today Tomorrow Yesterday Hello Hi Hey Thanks Thank Please Good Great Okay OK Alright Just Actually Really Look Listen Imagine Let First Next Last Finally".split())
+COMMON_CAPS = {"I", "A", "AM", "PM", "OK", "TV"}
+
+def name_spans(text, manual=()):
+    spans = []
+    def add(start, end):
+        if not any(start < b and end > a for a,b in spans):
+            spans.append((start,end))
+    for term in sorted(manual, key=len, reverse=True):
+        if term:
+            for m in re.finditer(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.IGNORECASE):
+                add(*m.span())
+    for m in re.finditer(r"(?<!\w)@[A-Za-z0-9_.]+|https?://[^\s]+", text):
+        add(*m.span())
+    words = list(NAME_WORD.finditer(text))
+    i = 0
+    while i < len(words):
+        m = words[i]
+        word = m.group()
+        title = word[0].isupper() and word[1:].islower() and word not in COMMON_INITIAL
+        mixed = any(c.islower() for c in word) and any(c.isupper() for c in word[1:])
+        caps = len(word) >= 2 and word.isupper() and word not in COMMON_CAPS
+        if title or mixed or caps:
+            j = i+1
+            while j < len(words):
+                nxt = words[j]
+                value = nxt.group()
+                if not text[words[j-1].end():nxt.start()].isspace() or value in COMMON_INITIAL or not value[0].isupper():
+                    break
+                j += 1
+            before = text[:m.start()].rstrip()
+            sentence_start = not before or before[-1] in ".!?"
+            if j > i+1 or mixed or caps or (title and not sentence_start):
+                add(m.start(), words[j-1].end())
+                i = j
+                continue
+        i += 1
+    return sorted(spans)
+
+def translate_preserving_names(text, translator, manual=(), automatic=True):
+    spans = name_spans(text, manual) if automatic else name_spans(text, manual)
+    if not automatic:
+        # Manual terms remain protected even with automatic detection disabled.
+        spans = [(a,b) for a,b in spans if any(text[a:b].casefold()==t.casefold() for t in manual)]
+    if not spans:
+        return translator.translate(text)
+    # Try translating in context with unique markers first. Never trust markers
+    # to survive neural translation: validate exactly one of each before restoring.
+    import uuid
+    nonce = uuid.uuid4().hex[:8].upper()
+    markers = ["ZXQ"+nonce+str(i)+"QXZ" for i in range(len(spans))]
+    parts, cursor = [], 0
+    for (a,b), marker in zip(spans, markers):
+        parts.extend((text[cursor:a], marker))
+        cursor = b
+    parts.append(text[cursor:])
+    translated = translator.translate("".join(parts))
+    if all(len(re.findall(re.escape(marker), translated, re.IGNORECASE)) == 1 for marker in markers):
+        for (a,b), marker in zip(spans, markers):
+            translated = re.sub(re.escape(marker), lambda _: text[a:b], translated, flags=re.IGNORECASE)
+        return translated
+    # If markers are mangled, translate only the gaps. Names are guaranteed intact,
+    # at the cost of possible less natural sentence ordering.
+    result, cursor = [], 0
+    for a,b in spans:
+        gap = text[cursor:a]
+        if gap.strip():
+            result.append(translator.translate(gap.strip()).strip() if any(c.isalpha() for c in gap) else gap.strip())
+        result.append(text[a:b])
+        cursor = b
+    gap = text[cursor:]
+    if gap.strip():
+        result.append(translator.translate(gap.strip()).strip() if any(c.isalpha() for c in gap) else gap.strip())
+    return re.sub(r"\s+([,.!?;:])", r"\1", " ".join(result))
+
+def turkish_rows(segments, duration, translator, manual=(), automatic=True):
     """Translate whole speech segments, not isolated groups of six words.
     Long translated cues are divided proportionally within their source interval."""
     import textwrap
@@ -427,7 +504,7 @@ def turkish_rows(segments, duration, translator):
         start, end = max(0, seg.start), min(duration, seg.end)
         if not seg.text.strip() or end <= start:
             continue
-        text = " ".join(translator.translate(seg.text.strip()).split())
+        text = " ".join(translate_preserving_names(seg.text.strip(), translator, manual, automatic).split())
         if not text:
             raise RuntimeError("Empty translated segment")
         chunks = textwrap.wrap(text, width=72, break_long_words=True, break_on_hyphens=False)
@@ -452,7 +529,12 @@ def read_speech_wav(path):
     return samples.astype(np.float32) / np.float32(32768.0)
 
 @app.post("/api/transcribe")
-def transcribe(file: UploadFile | None = File(None), language: str = Form("auto"), target: str = Form("original"), source_token: str = Form("")):
+def transcribe(file: UploadFile | None = File(None), language: str = Form("auto"), target: str = Form("original"), source_token: str = Form(""), protected_names: str = Form(""), preserve_names: bool = Form(True)):
+    if len(protected_names) > 2000:
+        raise HTTPException(400, "Korunacak isim listesi çok uzun.")
+    manual = tuple(t.strip() for t in re.split(r"[,\n;]", protected_names) if t.strip())
+    if len(manual) > 60 or any(len(t)>100 for t in manual):
+        raise HTTPException(400, "En fazla 60 kısa isim ekle.")
     if language not in LANGUAGES or target not in {"original", "en", "tr"}:
         raise HTTPException(400, "Geçersiz dil.")
     if target == "tr" and language not in {"auto", "en", "tr"}:
@@ -496,7 +578,7 @@ def transcribe(file: UploadFile | None = File(None), language: str = Form("auto"
                     translator = english_turkish_model()
                     if translator is None:
                         raise RuntimeError("Translation model unavailable")
-                    rows = turkish_rows(segments, duration, translator)
+                    rows = turkish_rows(segments, duration, translator, manual, preserve_names)
                 except Exception as exc:
                     logger.exception("English to Turkish translation failed")
                     raise HTTPException(503, f"Türkçe çeviri başarısız ({type(exc).__name__}). Ayrıntı VS Code terminalinde.") from exc
