@@ -1,6 +1,9 @@
 """Local creator API. Never expose this development server to the internet."""
 import json
 import logging
+import re
+import time
+from contextvars import ContextVar
 import math
 import shutil
 import subprocess
@@ -13,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from platforms import detect
-from engine import collect, Options, DownloadError, run as run_engine
+from engine import collect, Options, DownloadError, EngineFailure, classify_error, TIMEOUT_SECONDS, run as run_engine
 
 app = FastAPI(title="AllSave Creator PC test", docs_url=None, redoc_url=None, openapi_url=None)
 logger = logging.getLogger('uvicorn.error')
@@ -24,6 +27,65 @@ slot = threading.BoundedSemaphore(1)
 ROOT = Path(__file__).resolve().parent
 LANGUAGES = {"auto", "tr", "en", "de", "fr", "es", "it", "ar", "nl", "ru", "pt"}
 STYLES = {"white": "&H00FFFFFF", "yellow": "&H0000DDFF", "mint": "&H00B8FF83"}
+
+# Each browser operation has its own random progress identifier. No URLs or media
+# data are retained in progress records. Percentages are per phase, not overall.
+progress_id = ContextVar("creator_progress_id", default=None)
+progress_lock = threading.Lock()
+progress_records = {}
+
+def report(stage, percent=None, eta=None):
+    key = progress_id.get()
+    if key is None:
+        return
+    with progress_lock:
+        if key not in progress_records:
+            return
+        progress_records[key].update(stage=stage,
+            percent=None if percent is None else round(max(0, min(100, percent)), 1),
+            eta=None if eta is None or not math.isfinite(eta) or eta < 0 else round(eta),
+            updated=time.monotonic())
+
+@app.get("/api/progress/{key}")
+def progress_status(key: str):
+    with progress_lock:
+        state = progress_records.get(key)
+        if state is None:
+            raise HTTPException(404, "İşlem henüz başlamadı.")
+        return {k:v for k,v in state.items() if k != "updated"}
+
+def execute_reporting(args, cwd, timeout, on_line):
+    """Read incremental machine output while preserving stderr for classification."""
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        start = time.monotonic()
+        with subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL,
+                              stdout=output, stderr=errors) as process:
+            offset, pending = 0, b""
+            try:
+                while True:
+                    output.seek(offset)
+                    data = output.read()
+                    offset += len(data)
+                    lines = (pending + data).split(b"\n")
+                    pending = lines.pop()
+                    for line in lines:
+                        on_line(line.decode("utf-8", errors="replace").strip())
+                    if process.poll() is not None:
+                        # Flush any lines written between the read and poll.
+                        output.seek(offset)
+                        for line in (pending + output.read()).splitlines():
+                            on_line(line.decode("utf-8", errors="replace").strip())
+                        break
+                    if time.monotonic()-start > timeout:
+                        raise subprocess.TimeoutExpired(args, timeout)
+                    time.sleep(.2)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+            errors.seek(0, 2)
+            errors.seek(max(0, errors.tell()-65536))
+            return process.returncode, errors.read().decode("utf-8", errors="replace")
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
@@ -38,7 +100,31 @@ async def local_only(request: Request, call_next):
         return JSONResponse({"detail": "Geçersiz istek."}, status_code=400)
     if length > MAX_BYTES + 2 * 1024 * 1024:
         return JSONResponse({"detail": "Dosya en fazla 200 MB olabilir."}, status_code=413)
-    return await call_next(request)
+    key = request.headers.get("x-allsave-job", "")
+    if request.method != "POST" or request.url.path not in {"/api/transcribe", "/api/export", "/api/import-link"} or not re.fullmatch(r"[0-9a-f]{32}", key):
+        return await call_next(request)
+    now = time.monotonic()
+    with progress_lock:
+        for old in list(progress_records):
+            if now-progress_records[old]["updated"] > 7200:
+                del progress_records[old]
+        if key in progress_records:
+            return JSONResponse({"detail": "İşlem kimliği zaten kullanılıyor."}, status_code=409)
+        if len(progress_records) >= 128:
+            oldest = min(progress_records, key=lambda k: progress_records[k]["updated"])
+            del progress_records[oldest]
+        progress_records[key] = {"stage": "İstek alınıyor", "percent": None, "eta": None, "updated": now}
+    token = progress_id.set(key)
+    try:
+        response = await call_next(request)
+        report("Sunucu işlemi tamamlandı" if response.status_code < 400 else "İşlem başarısız",
+               100 if response.status_code < 400 else None)
+        return response
+    except Exception:
+        report("İşlem başarısız")
+        raise
+    finally:
+        progress_id.reset(token)
 
 @app.get("/")
 def home():
@@ -90,9 +176,32 @@ def probe(path, root):
         raise HTTPException(422, "Video boyutu desteklenmiyor.")
     return path, duration, w, h
 
-def ffmpeg(root, path, *args):
-    run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
-         "-i", str(path), *args], root)
+def ffmpeg(root, path, *args, duration=None, stage="Medya işleniyor"):
+    report(stage)
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
+           "-i", str(path), *args]
+    if not duration or not progress_id.get():
+        run(cmd, root)
+        return
+    cmd[1:1] = ["-progress", "pipe:1", "-nostats"]
+    started = time.monotonic()
+    def on_line(line):
+        if line.startswith("out_time_us="):
+            try:
+                done = max(0, min(duration, int(line.split("=",1)[1])/1e6))
+                if done > 0:
+                    report(stage, 100*done/duration, (time.monotonic()-started)*(duration-done)/done)
+            except ValueError:
+                pass
+    try:
+        status, _ = execute_reporting(cmd, root, 900, on_line)
+    except FileNotFoundError as exc:
+        raise HTTPException(503, "FFmpeg kurulmalı.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(504, "Medya işleme zaman aşımı.") from exc
+    if status:
+        raise HTTPException(422, "Medya işlenemedi. FFmpeg/libass kurulumunu kontrol et.")
+    report(stage, 100, 0)
 
 class ImportLink(BaseModel):
     url: str = Field(max_length=2048)
@@ -119,10 +228,41 @@ def creator_runner(args):
             args[args.index("--max-filesize")+1] = str(MAX_BYTES)
     elif args[2] == "public_ig":
         args[args.index("--max-bytes")+1] = str(MAX_BYTES)
-    return run_engine(args)
+    if args[2] != "yt_dlp" or not progress_id.get():
+        report("Video kaynağından alınıyor")
+        return run_engine(args)
+    report("Video bağlantısı analiz ediliyor")
+    args = [arg for arg in args if arg != "--no-progress"]
+    args[3:3] = ["--newline", "--progress", "--progress-template",
+                 "download:ALLSAVE %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.eta)s",
+                 "--progress-template", "postprocess:ALLSAVE_POST"]
+    def on_line(line):
+        if line.startswith("ALLSAVE_POST"):
+            report("Video ve ses birleştiriliyor")
+        elif line.startswith("ALLSAVE "):
+            parts = line.split()
+            if len(parts) != 5:
+                return
+            def numeric(s):
+                try:
+                    n = float(s)
+                    return n if math.isfinite(n) and n >= 0 else None
+                except ValueError:
+                    return None
+            done, total, estimate, eta = map(numeric, parts[1:])
+            size = total or estimate
+            report("Medya akışı indiriliyor" if total else "Medya akışı indiriliyor (tahmini boyut)",
+                   100*done/size if done is not None and size else None, eta)
+    status, diagnostic = execute_reporting(args, ROOT, TIMEOUT_SECONDS, on_line)
+    if status:
+        reason = classify_error(diagnostic)
+        if reason != "unknown":
+            raise EngineFailure(reason)
+    return status
 
 @app.post("/api/import-link")
 def import_link(body: ImportLink):
+    report('Bağlantı doğrulanıyor')
     post = creator_post(body.url)
     if not body.authorized:
         raise HTTPException(400, "İşleme hakkına sahip olduğun bir video seç.")
@@ -140,7 +280,8 @@ def import_link(body: ImportLink):
         path = files[0]
         if path.stat().st_size > MAX_BYTES:
             raise HTTPException(413, "Video en fazla 200 MB olabilir.")
-        probe(path, root)
+        report('Video doğrulanıyor')
+        _, duration, _, _ = probe(path, root)
         # Preserve compatible original MP4. Transcode only if browser compatibility requires it.
         info = json.loads(run(["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
                               "-show_streams", "-of", "json", str(path)], root, 30))
@@ -150,10 +291,11 @@ def import_link(body: ImportLink):
         if path.suffix.lower() != ".mp4" or v.get("codec_name") != "h264" or v.get("pix_fmt") != "yuv420p" or any(s.get("codec_name") != "aac" for s in audio):
             ffmpeg(root, path, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
                    "-c:v", "libx264", "-crf", "18", "-preset", "fast", "-pix_fmt", "yuv420p",
-                   "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "creator-import.mp4")
+                   "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "creator-import.mp4", duration=duration, stage="Video ön izlemeye hazırlanıyor")
             path = root / "creator-import.mp4"
         if not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES:
             raise HTTPException(413, "Hazırlanan video boyut sınırını aştı.")
+        report("Video hazır", 100, 0)
         keep = True
         return FileResponse(path, filename="allsave-video.mp4", media_type="video/mp4",
                             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
@@ -182,6 +324,7 @@ def suggested_position(root, path, duration):
         scores = {25: 0, 48: 0, 72: 0}
         found = False
         for i in range(5):
+            report('Altyazı konumu analiz ediliyor', i*20)
             stamp = duration * (i + .5) / 5
             run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", str(stamp),
                  "-protocol_whitelist", "file,pipe", "-i", str(path),
@@ -238,7 +381,8 @@ def turkish_rows(segments, duration, translator):
     Long translated cues are divided proportionally within their source interval."""
     import textwrap
     result = []
-    for seg in segments:
+    for index, seg in enumerate(segments):
+        report("Türkçeye çevriliyor", 100*index/max(1,len(segments)))
         start, end = max(0, seg.start), min(duration, seg.end)
         if not seg.text.strip() or end <= start:
             continue
@@ -266,19 +410,29 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
     try:
         with tempfile.TemporaryDirectory(prefix="allsave-creator-") as folder:
             root = Path(folder)
+            report("Video doğrulanıyor")
             path, duration, _, _ = ingest(file, root)
-            ffmpeg(root, path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "speech.wav")
+            ffmpeg(root, path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "speech.wav", duration=duration, stage="Konuşma sesi hazırlanıyor")
+            report("Konuşma modeli yükleniyor")
             try:
                 speech_model = model()
             except Exception as exc:
                 logger.exception("Whisper model initialization failed")
                 raise HTTPException(503, f"Konuşma modeli yüklenemedi ({type(exc).__name__}). VS Code terminalindeki Whisper hatasını kontrol et.") from exc
             try:
+                report("Konuşma dili ve ses analiz ediliyor")
                 segments, info = speech_model.transcribe(str(root / "speech.wav"),
                     language=None if language == "auto" else language,
                     task="translate" if target == "en" else "transcribe",
                     word_timestamps=True, vad_filter=True)
-                segments = list(segments)
+                started = time.monotonic()
+                collected = []
+                for seg in segments:
+                    collected.append(seg)
+                    done = max(0, min(duration, seg.end))
+                    report("Konuşma yazıya dönüştürülüyor (video zamanına göre)", 100*done/duration,
+                           (time.monotonic()-started)*(duration-done)/done if done > 0 else None)
+                segments = collected
             except Exception as exc:
                 logger.exception("Whisper audio transcription failed")
                 raise HTTPException(503, f"Konuşma analizi başarısız ({type(exc).__name__}). Ayrıntı VS Code terminalinde.") from exc
@@ -286,6 +440,7 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
                 raise HTTPException(422, "Türkçe çeviri şu an İngilizce konuşmalar için destekleniyor.")
             if target == "tr" and info.language == "en" and segments:
                 try:
+                    report("Çeviri modeli yükleniyor")
                     translator = english_turkish_model()
                     if translator is None:
                         raise RuntimeError("Translation model unavailable")
@@ -295,6 +450,7 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
                     raise HTTPException(503, f"Türkçe çeviri başarısız ({type(exc).__name__}). Ayrıntı VS Code terminalinde.") from exc
             else:
                 rows = split_segments(segments, duration)
+            report("Altyazı konumu analiz ediliyor")
             x, y, faces = suggested_position(root, path, duration)
             return {"segments": rows, "language": info.language,
                     "subtitle_language": info.language if target == "original" else target,
@@ -356,12 +512,13 @@ def export(file: UploadFile = File(...), operation: str = Form(...),
     root = Path(tempfile.mkdtemp(prefix="allsave-creator-"))
     keep = False
     try:
+        report("Video doğrulanıyor")
         path, duration, w, h = ingest(file, root)
         if operation == "subtitle":
             (root / "captions.ass").write_text(make_ass(segments, duration, w, h, x, y, style, size), encoding="utf-8")
             name, mime = "allsave-subtitles.mp4", "video/mp4"
             ffmpeg(root, path, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "ass=captions.ass,pad=ceil(iw/2)*2:ceil(ih/2)*2",
-                   "-c:v", "libx264", "-crf", "18", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", name)
+                   "-c:v", "libx264", "-crf", "18", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", name, duration=duration, stage="Altyazılı video oluşturuluyor")
         elif operation == "audio":
             options = {"mp3": ("audio/mpeg", ["-c:a", "libmp3lame", "-q:a", "2"]),
                        "m4a": ("audio/mp4", ["-c:a", "aac", "-b:a", "192k"]),
@@ -370,19 +527,19 @@ def export(file: UploadFile = File(...), operation: str = Form(...),
                 raise HTTPException(400, "Geçersiz ses formatı.")
             mime, args = options[audio_format]
             name = "allsave-audio." + audio_format
-            ffmpeg(root, path, "-map", "0:a:0", "-vn", *args, name)
+            ffmpeg(root, path, "-map", "0:a:0", "-vn", *args, name, duration=duration, stage="Ses dosyası oluşturuluyor")
         elif operation == "cover":
             if not math.isfinite(start) or not 0 <= start < duration:
                 raise HTTPException(400, "Geçersiz kare zamanı.")
             name, mime = "allsave-cover.jpg", "image/jpeg"
-            ffmpeg(root, path, "-ss", str(start), "-frames:v", "1", "-q:v", "2", name)
+            ffmpeg(root, path, "-ss", str(start), "-frames:v", "1", "-q:v", "2", name, stage="Kapak fotoğrafı hazırlanıyor")
         elif operation == "trim":
             if not 0 <= start < end <= duration + .1:
                 raise HTTPException(400, "Geçersiz başlangıç/bitiş.")
             name, mime = "allsave-trim.mp4", "video/mp4"
             ffmpeg(root, path, "-ss", str(start), "-t", str(end-start), "-map", "0:v:0", "-map", "0:a:0?",
                    "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
-                   "-c:a", "aac", "-movflags", "+faststart", name)
+                   "-c:a", "aac", "-movflags", "+faststart", name, duration=end-start, stage="Video kırpılıyor")
         else:
             raise HTTPException(400, "Bilinmeyen işlem.")
         output = root / name
