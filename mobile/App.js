@@ -40,6 +40,7 @@ function Button({label,onPress,secondary=false,disabled=false}){
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={({pressed})=>[s.button,secondary&&s.secondary,disabled&&s.disabled,pressed&&s.pressed]}><Text style={s.buttonText}>{label}</Text></Pressable>;
 }
 function Home(){
+  const [mode,setMode]=useState(null);
   const [link,setLink]=useState('');
   const [caption,setCaption]=useState('');
   const [manual,setManual]=useState('');
@@ -67,9 +68,42 @@ function Home(){
       await Sharing.shareAsync(file.uri,{mimeType:file.mimeType,dialogTitle:'Dosyayı paylaş veya kaydet'});
     }catch{setNotice('Paylaşım açılamadı.');}finally{setBusy(false);}
   };
+  if(!mode)return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content"/><ScrollView contentContainerStyle={[s.content,s.welcome]}>
+    <Text style={s.brand}>◈ AllSave</Text>
+    <Text style={s.heading}>Nasıl kullanacaksın?</Text>
+    <Text style={s.sub}>İhtiyacına uygun modu seç. İstediğin zaman değiştirebilirsin.</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="Standart kullanıcı" onPress={()=>setMode('standard')} style={({pressed})=>[s.modeCard,pressed&&s.pressed]}>
+      <Text style={s.modeIcon}>↓</Text><Text style={s.modeTitle}>Standart kullanıcı</Text>
+      <Text style={s.body}>Gönderi bağlantıları, medya dosyaları ve kolay paylaşım.</Text>
+      <Text style={s.modeAction}>Standart moda geç  →</Text>
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="İçerik üretici" onPress={()=>setMode('creator')} style={({pressed})=>[s.modeCard,s.creatorCard,pressed&&s.pressed]}>
+      <Text style={s.modeIcon}>✦</Text><Text style={s.modeTitle}>İçerik üretici</Text>
+      <Text style={s.body}>Standart araçlar ve gelişmiş video, ses ve altyazı araçları.</Text>
+      <Text style={s.muted}>Geliştirme süresince ücretsiz erişim</Text>
+      <Text style={s.modeAction}>İçerik üretici moduna geç  →</Text>
+    </Pressable>
+    <Text style={s.footer}>Instagram · TikTok · X · Facebook</Text>
+  </ScrollView></SafeAreaView>;
   return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content"/><KeyboardAvoidingView style={s.flex} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-    <View style={s.top}><Text style={s.brand}>◈ AllSave</Text><Text style={s.muted}>iOS · Ön sürüm</Text></View>
-    <Text style={s.heading}>Tek yerden.</Text><Text style={s.sub}>Bağlantılarını ve medya dosyalarını yönet.</Text>
+    <View style={s.top}><Text style={s.brand}>◈ AllSave</Text><Button secondary disabled={busy} label="Mod değiştir" onPress={()=>setMode(null)}/></View>
+    <Text style={s.heading}>{mode==='creator'?'İçerik üretici':'Standart'}</Text>
+    <Text style={s.sub}>{mode==='creator'?'Medya ve üretim araçların tek yerde.':'Bağlantılarını ve medya dosyalarını yönet.'}</Text>
+    {mode==='creator'&&<View style={s.panel}>
+      <Text style={s.section}>Üretici araçları</Text>
+      <Text style={s.muted}>Geliştirme planı · Henüz kullanıma açık değil</Text>
+      {[
+        ['CC','Otomatik altyazı','Dil seçimi, metin düzenleme, akıllı konum ve altyazılı MP4.'],
+        ['♫','Sadece ses','MP3, M4A ve WAV olarak dışa aktarma.'],
+        ['✂','Video ve ses kırpma','İhtiyacın olan bölümü seç ve dışa aktar.'],
+        ['▧','Kapak fotoğrafı','Gönderinin kapak görselini kaydet.'],
+        ['↗','Edit programına aktar','Medya dosyasını düzenleme uygulamalarına paylaş.']
+      ].map(([symbol,title,description])=><View key={title} style={s.toolRow}>
+        <View style={s.toolIcon}><Text style={s.body}>{symbol}</Text></View>
+        <View style={s.flex}><Text style={s.toolTitle}>{title}</Text><Text style={s.muted}>{description}</Text></View>
+        <Text style={s.pending}>Planlandı</Text>
+      </View>)}
+    </View>}
     <View style={s.panel}>
       <View style={s.linkRow}>
         <TextInput accessibilityLabel="Gönderi linki" style={[s.input,s.flex]} placeholder="Gönderi linki" placeholderTextColor="#8e929d" value={link} onChangeText={changeLink} autoCapitalize="none" autoCorrect={false} keyboardType="url" clearButtonMode="while-editing"/>
@@ -102,5 +136,6 @@ function Home(){
 }
 export default function App(){return <SafeAreaProvider><Home/></SafeAreaProvider>;}
 const s=StyleSheet.create({
+  welcome:{flexGrow:1,justifyContent:'center',gap:20},modeCard:{padding:20,borderRadius:20,backgroundColor:'#191b21',borderWidth:1,borderColor:'#30333c',gap:10},creatorCard:{borderColor:'#7864e4',backgroundColor:'#211e31'},modeIcon:{color:'#b6a7ff',fontSize:30,fontWeight:'800'},modeTitle:{color:'#fff',fontSize:23,fontWeight:'800'},modeAction:{color:'#c4b8ff',fontSize:14,fontWeight:'700',marginTop:5},toolRow:{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,borderTopWidth:1,borderColor:'#30333c'},toolIcon:{width:36,height:36,borderRadius:8,backgroundColor:'#30333c',alignItems:'center',justifyContent:'center'},toolTitle:{color:'#fff',fontSize:14,fontWeight:'700'},pending:{color:'#a1a6b1',fontSize:10},
   safe:{flex:1,backgroundColor:'#111216'},flex:{flex:1},content:{padding:18,gap:16,paddingBottom:36},top:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:14},brand:{color:'#fff',fontWeight:'800',fontSize:22},heading:{fontSize:34,letterSpacing:-1.2,color:'#fff',fontWeight:'800'},sub:{fontSize:15,color:'#a1a6b1',marginTop:-10},panel:{borderRadius:16,backgroundColor:'#191b21',borderWidth:1,borderColor:'#30333c',padding:14,gap:10},linkRow:{flexDirection:'row',gap:8,alignItems:'center'},input:{backgroundColor:'#111216',borderWidth:1,borderColor:'#30333c',color:'#fff',borderRadius:10,minHeight:48,padding:12,fontSize:15},caption:{minHeight:76,textAlignVertical:'top'},button:{minHeight:44,backgroundColor:'#7864e4',borderRadius:10,justifyContent:'center',alignItems:'center',paddingHorizontal:12,paddingVertical:10},secondary:{backgroundColor:'#30333c'},disabled:{opacity:.4},pressed:{opacity:.75},buttonText:{color:'#fff',fontWeight:'700',fontSize:13,textAlign:'center'},row:{flexDirection:'row',flexWrap:'wrap',gap:8},body:{color:'#f3f4f7',fontSize:14},muted:{color:'#a1a6b1',fontSize:12},success:{color:'#85d7af',fontSize:13},section:{color:'#fff',fontWeight:'700',fontSize:17},fileRow:{flexDirection:'row',gap:10,alignItems:'center'},thumb:{width:48,height:48,borderRadius:8,backgroundColor:'#111216',justifyContent:'center',alignItems:'center'},footer:{color:'#a1a6b1',fontSize:11,textAlign:'center'}
 });
