@@ -7,7 +7,7 @@ from engine import DownloadError
 class ApiTests(unittest.TestCase):
     def setUp(self):self.client=TestClient(app)
     def test_health(self):
-        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.9.1')
+        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.10')
     def test_detect(self):
         r=self.client.post('/api/detect',json={'url':'https://x.com/u/status/123?s=1'})
         self.assertEqual(r.json()['platform'],'twitter')
@@ -102,3 +102,19 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn("$('permission')",page)
         self.assertIn('authorized:true',page)
         self.assertIn('beyan edersin',page)
+
+    def test_compact_ui_controls(self):
+        from html.parser import HTMLParser
+        import re
+        page=self.client.get('/').text
+        class Ids(HTMLParser):
+            def __init__(self):super().__init__();self.ids=[]
+            def handle_starttag(self,tag,attrs):
+                for key,value in attrs:
+                    if key=='id':self.ids.append(value)
+        parser=Ids();parser.feed(page)
+        self.assertEqual(len(parser.ids),len(set(parser.ids)))
+        for name in re.findall(r"\$\('([^']+)'\)",page):
+            self.assertIn(name,parser.ids)
+        self.assertIn('<details id="advanced">',page)
+        self.assertIn('await saveItems(data.items)',page)
