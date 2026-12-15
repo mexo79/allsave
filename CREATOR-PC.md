@@ -13,3 +13,6 @@ Select English (or automatic speech detection) and Turkish as subtitle language.
 
 ## Progress and audio decoding
 The browser shows phase-level progress, elapsed time and estimated remaining time when measurable. Video/audio streams can have separate progress phases; model initialization and public-page fallback do not expose a reliable percentage. FFmpeg output timestamps drive render progress, Whisper segment timestamps approximate speech progress, and translation progress counts source segments. The PCM WAV is read as a float32 NumPy array before calling Whisper to avoid PyAV metadata_errors incompatibility. Restart the local server and hard-refresh after updating. Real Windows/model tests are still required.
+
+## Link editor sessions
+Link import returns JSON with a temporary 15-minute editor token instead of a download attachment. Video preview uses an inline range-capable endpoint. Transcription/export reuse the cached video through the token; only explicit export actions trigger browser saving. Old editor sessions are released when replacing the source. If the session expires, reopen the link. Fetch replaces XMLHttpRequest for editor requests; duplicate operation IDs remain rejected to prevent repeat processing. Actual browser/download-manager compatibility remains to be verified.
