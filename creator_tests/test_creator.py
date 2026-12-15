@@ -120,20 +120,42 @@ class CreatorTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg not installed")
     def test_import_link_synthetic_video(self):
         root=Path(tempfile.mkdtemp())
+        token=None
+        client=TestClient(app)
         try:
             path=root/"clip.mp4"
             subprocess.run(["ffmpeg","-v","error","-y","-f","lavfi","-i","color=c=blue:s=180x320:r=24:d=2",
                             "-c:v","libx264","-pix_fmt","yuv420p",str(path)],check=True)
             with patch("creator_api.collect",return_value=(root,[path])) as collect:
-                response=TestClient(app).post("/api/import-link",json={"url":"https://www.instagram.com/reel/abc/","authorized":True})
+                response=client.post("/api/import-link",json={"url":"https://www.instagram.com/reel/abc/","authorized":True})
                 self.assertEqual(response.status_code,200)
-                self.assertEqual(response.headers["content-type"],"video/mp4")
-                self.assertGreater(len(response.content),100)
-                self.assertEqual(collect.call_args.args[0].platform,"instagram")
-                self.assertEqual(collect.call_args.kwargs["options"].mode,"video")
+                self.assertTrue(response.headers["content-type"].startswith("application/json"))
+                self.assertNotIn("content-disposition",response.headers)
+                token=response.json()["source_token"]
+                preview=client.get(response.json()["preview_url"])
+                self.assertEqual(preview.status_code,200)
+                self.assertEqual(preview.headers["content-type"],"video/mp4")
+                self.assertNotIn("content-disposition",preview.headers)
+                self.assertGreater(len(preview.content),100)
+                partial=client.get(response.json()["preview_url"],headers={"Range":"bytes=0-99"})
+                self.assertEqual(partial.status_code,206)
+                self.assertEqual(len(partial.content),100)
+                exported=client.post("/api/export",data={"source_token":token,"operation":"cover","start":"0.5"})
+                self.assertEqual(exported.status_code,200)
+                self.assertTrue(exported.headers["content-type"].startswith("image/jpeg"))
+                self.assertEqual(collect.call_count,1)
+            self.assertTrue(root.exists())
+            client.delete("/api/editor-source/"+token)
             self.assertFalse(root.exists())
+            self.assertEqual(client.get("/api/editor-source/"+token).status_code,404)
         finally:
+            if token:
+                client.delete("/api/editor-source/"+token)
             shutil.rmtree(root,ignore_errors=True)
+
+    def test_missing_editor_source(self):
+        response=TestClient(app).post("/api/export",data={"source_token":"nonexistent","operation":"cover"})
+        self.assertEqual(response.status_code,404)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg not installed")
     def test_export_synthetic_video(self):
