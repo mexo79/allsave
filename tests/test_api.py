@@ -7,7 +7,7 @@ from engine import DownloadError
 class ApiTests(unittest.TestCase):
     def setUp(self):self.client=TestClient(app)
     def test_health(self):
-        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.9')
+        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.9.1')
     def test_detect(self):
         r=self.client.post('/api/detect',json={'url':'https://x.com/u/status/123?s=1'})
         self.assertEqual(r.json()['platform'],'twitter')
@@ -95,3 +95,10 @@ class ApiTests(unittest.TestCase):
             media.unlink()
             self.assertEqual(self.client.get(url).status_code,404)
         finally:self.client.delete('/api/prepared/'+token)
+
+    def test_no_permission_checkbox(self):
+        page=self.client.get('/').text
+        self.assertNotIn('id="permission"',page)
+        self.assertNotIn("$('permission')",page)
+        self.assertIn('authorized:true',page)
+        self.assertIn('beyan edersin',page)

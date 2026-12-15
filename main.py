@@ -44,7 +44,7 @@ def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
 @app.get('/api/health')
 def health():
-    return {'version':'0.9','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
+    return {'version':'0.9.1','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
 
 @app.post('/api/detect')
 def identify(body:Link):

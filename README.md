@@ -1,4 +1,4 @@
-# AllSave v0.9 — yerel geliştirme prototipi
+# AllSave v0.9.1 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -7,10 +7,13 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 2. Depoyu Git ile klonla ve VS Code ile aç.
 3. start-windows.bat dosyasını çalıştır. İnternet bağlantısı gerekir; Python paketleri kurulacaktır.
 4. Tarayıcıda http://127.0.0.1:8765 açılır. Sayfa açılmazsa terminalde Uvicorn'un başladığını gördükten sonra yenile.
-5. İzinli bir gönderi linkini yapıştır; platform algılanınca indirme iznini onaylayıp İndir'e bas.
+5. İzinli bir gönderi linkini yapıştır; platform algılanınca Medyaları hazırla'ya bas. Bu işlemle indirme hakkını veya iznini beyan etmiş olursun.
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.
+
+## v0.9.1 Kullanım kolaylığı
+- Ayrı indirme izni onay kutusu kaldırıldı. Medyaları hazırla düğmesi ile işlem doğrudan başlar; sayfanın altında kısa kullanım bildirimi vardır. API'nin izin beyanı alanı ve erişim kontrolleri değişmedi. İndirme motorlarına dokunulmadı.
 
 ## v0.9 Tarayıcıya dosya aktarımı
 - 100 MiB ve altındaki hazırlanan dosyalar aynı kaynaklı fetch ile alınır, HTTP durumu ve boyutu doğrulandıktan sonra yerel Blob bağlantısı ile kaydetme başlatılır. Daha büyük dosyalarda bellek kullanımını sınırlamak için HEAD kontrolü ve doğrudan indirme kullanılır.
