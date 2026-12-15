@@ -5,11 +5,44 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from creator_api import app, make_ass, ass_time
+from creator_api import app, make_ass, ass_time, turkish_rows
 
 class CreatorTests(unittest.TestCase):
+    def test_translation_preserves_interval(self):
+        seg=SimpleNamespace(start=2.0,end=6.0,text="Hello world. Nice to see you.")
+        translator=SimpleNamespace(translate=lambda text: "Merhaba dünya. Seni görmek güzel.")
+        self.assertEqual(turkish_rows([seg],10,translator),
+                         [{"start":2.0,"end":6.0,"text":"Merhaba dünya. Seni görmek güzel."}])
+
+    def test_long_translation_splits_within_source_interval(self):
+        seg=SimpleNamespace(start=2.0,end=9.0,text="Long sentence")
+        translator=SimpleNamespace(translate=lambda text: "Bu uzun bir Türkçe altyazı örneğidir. "*6)
+        rows=turkish_rows([seg],8,translator)
+        self.assertGreater(len(rows),1)
+        self.assertEqual(rows[0]["start"],2.0)
+        self.assertEqual(rows[-1]["end"],8)
+        for first, second in zip(rows,rows[1:]):
+            self.assertAlmostEqual(first["end"],second["start"])
+        self.assertTrue(all(len(row["text"])<=72 for row in rows))
+
+    def test_english_to_turkish_endpoint(self):
+        seg=SimpleNamespace(start=1.0,end=3.0,text="Good morning.")
+        whisper=SimpleNamespace(transcribe=lambda *a,**kw: ([seg],SimpleNamespace(language="en")))
+        translator=SimpleNamespace(translate=lambda text: "Günaydın.")
+        with patch("creator_api.ingest",return_value=(Path("test.mp4"),4,180,320)), \
+             patch("creator_api.ffmpeg"), patch("creator_api.model",return_value=whisper), \
+             patch("creator_api.english_turkish_model",return_value=translator), \
+             patch("creator_api.suggested_position",return_value=(50,72,False)):
+            response=TestClient(app).post("/api/transcribe",files={"file":("test.mp4",b"fake","video/mp4")},
+                                          data={"language":"en","target":"tr"})
+            self.assertEqual(response.status_code,200)
+            data=response.json()
+            self.assertEqual(data["subtitle_language"],"tr")
+            self.assertEqual(data["segments"],[{"start":1.0,"end":3.0,"text":"Günaydın."}])
+
     def test_manual_position(self):
         raw=json.dumps([{"start":0,"end":1,"text":"Merhaba dünya"}])
         script=make_ass(raw,2,1080,1920,35,65,"yellow",5)
