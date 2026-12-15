@@ -1,5 +1,6 @@
 """Local creator API. Never expose this development server to the internet."""
 import json
+import logging
 import math
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ from platforms import detect
 from engine import collect, Options, DownloadError, run as run_engine
 
 app = FastAPI(title="AllSave Creator PC test", docs_url=None, redoc_url=None, openapi_url=None)
+logger = logging.getLogger('uvicorn.error')
 PORT = 8766
 MAX_BYTES = 200 * 1024 * 1024
 MAX_SECONDS = 600
@@ -164,7 +166,11 @@ def import_link(body: ImportLink):
 @lru_cache(maxsize=1)
 def model():
     from faster_whisper import WhisperModel
-    return WhisperModel("small", device="cpu", compute_type="int8")
+    try:
+        return WhisperModel("small", device="cpu", compute_type="int8")
+    except Exception:
+        logger.exception("Whisper small model initialization failed; trying multilingual base")
+        return WhisperModel("base", device="cpu", compute_type="int8")
 
 def suggested_position(root, path, duration):
     """Fixed whole-video position, sampled frontal-face heuristic, not scene tracking."""
@@ -263,13 +269,19 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
             path, duration, _, _ = ingest(file, root)
             ffmpeg(root, path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "speech.wav")
             try:
-                segments, info = model().transcribe(str(root / "speech.wav"),
+                speech_model = model()
+            except Exception as exc:
+                logger.exception("Whisper model initialization failed")
+                raise HTTPException(503, f"Konuşma modeli yüklenemedi ({type(exc).__name__}). VS Code terminalindeki Whisper hatasını kontrol et.") from exc
+            try:
+                segments, info = speech_model.transcribe(str(root / "speech.wav"),
                     language=None if language == "auto" else language,
                     task="translate" if target == "en" else "transcribe",
                     word_timestamps=True, vad_filter=True)
                 segments = list(segments)
             except Exception as exc:
-                raise HTTPException(503, "Konuşma modeli çalışmadı. İlk kullanımda internet ve model kurulumu gerekir.") from exc
+                logger.exception("Whisper audio transcription failed")
+                raise HTTPException(503, f"Konuşma analizi başarısız ({type(exc).__name__}). Ayrıntı VS Code terminalinde.") from exc
             if target == "tr" and info.language not in {"en", "tr"}:
                 raise HTTPException(422, "Türkçe çeviri şu an İngilizce konuşmalar için destekleniyor.")
             if target == "tr" and info.language == "en" and segments:
@@ -279,12 +291,14 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
                         raise RuntimeError("Translation model unavailable")
                     rows = turkish_rows(segments, duration, translator)
                 except Exception as exc:
-                    raise HTTPException(503, "Türkçe çeviri çalışmadı. İlk kullanımda çeviri modelinin indirilmesi gerekir.") from exc
+                    logger.exception("English to Turkish translation failed")
+                    raise HTTPException(503, f"Türkçe çeviri başarısız ({type(exc).__name__}). Ayrıntı VS Code terminalinde.") from exc
             else:
                 rows = split_segments(segments, duration)
             x, y, faces = suggested_position(root, path, duration)
             return {"segments": rows, "language": info.language,
                     "subtitle_language": info.language if target == "original" else target,
+                    "language_probability": getattr(info, "language_probability", None) if language == "auto" else None,
                     "x": x, "y": y, "faces": faces}
     finally:
         slot.release()
