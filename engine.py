@@ -59,6 +59,9 @@ def has_ffmpeg():
     return bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))
 
 def order(post, options=Options()):
+    # Automatic Video / Best must retain the working public Reel fallback.
+    if post.platform=='instagram' and post.kind=='video' and '/reel/' in post.url and options.mode=='video' and options.quality=='best':
+        return ('yt_dlp','public_ig')
     if post.platform=='youtube' or options.mode!='all': return ('yt_dlp',)
     if post.platform=='instagram' and post.kind=='video':
         return ('yt_dlp','public_ig') if '/reel/' in post.url else ('yt_dlp','gallery_dl')

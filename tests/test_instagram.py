@@ -83,3 +83,8 @@ class InstagramTests(unittest.TestCase):
             calls.append(cmd[2]);raise EngineFailure('access')
         with self.assertRaises(DownloadError):collect(detect('https://instagram.com/reel/ABC'),fake)
         self.assertEqual(calls,['yt_dlp'])
+
+    def test_auto_video_best_keeps_reel_fallback(self):
+        self.assertEqual(order(detect('https://instagram.com/reel/ABC'),Options('video','best')),('yt_dlp','public_ig'))
+        self.assertEqual(order(detect('https://instagram.com/reel/ABC'),Options('video','720')),('yt_dlp',))
+        self.assertEqual(order(detect('https://instagram.com/p/ABC')),('public_ig',))

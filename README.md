@@ -1,4 +1,4 @@
-# AllSave v0.10.2 — yerel geliştirme prototipi
+# AllSave v0.10.3 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -19,6 +19,10 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.
+
+## v0.10.3 Otomatik video seçimi
+- Video olarak algılanan bağlantılarda Video modu otomatik seçilir; kalite açılır ve varsayılan En iyi mevcut olur. Fotoğraf ve türü belirsiz gönderilerde Tüm medya korunur. MP3 menü seçeneği şimdilik kapalıdır; API geriye uyumluluk için değişmez.
+- Video/Best modunda mevcut herkese açık Reel yedek motoru korunur. Diğer kalite seçenekleri mevcut çözünürlük üst sınırlarıdır; dinamik kaynak kalite listesi henüz yoktur.
 
 ## v0.10.2 Atıf biçimi
 - Kullanıcıya gösterilen atıf metni `cr : @kullanıcı (platform user)` oldu. API uyumluluğu için mevcut `via` alan adı korundu; indirme motorları değişmedi.

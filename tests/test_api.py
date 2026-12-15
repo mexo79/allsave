@@ -7,7 +7,7 @@ from engine import DownloadError
 class ApiTests(unittest.TestCase):
     def setUp(self):self.client=TestClient(app)
     def test_health(self):
-        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.10.2')
+        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.10.3')
     def test_detect(self):
         r=self.client.post('/api/detect',json={'url':'https://x.com/u/status/123?s=1'})
         self.assertEqual(r.json()['platform'],'twitter')
@@ -118,3 +118,10 @@ class ApiTests(unittest.TestCase):
             self.assertIn(name,parser.ids)
         self.assertIn('<details id="advanced">',page)
         self.assertIn('await saveItems(data.items)',page)
+
+    def test_auto_video_mode_mp3_disabled(self):
+        page=self.client.get('/').text
+        self.assertIn('<option value="mp3" disabled>',page)
+        self.assertIn("data.kind==='video'",page)
+        self.assertIn("?'video':'all'",page)
+        self.assertIn("$('quality').value='best'",page)
