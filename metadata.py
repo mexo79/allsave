@@ -53,6 +53,8 @@ def normalize_yt(post,data):
     # A display name or a numeric uploader ID is not necessarily a handle.
     for item in (data,entry):
         uid=(handle(item.get('uploader_id')) if isinstance(item.get('uploader_id'),str) and item['uploader_id'].startswith('@') else None) if post.platform=='youtube' else (handle(item.get('uploader_id')) or handle(item.get('channel_id')))
+        if post.platform=='instagram':
+            uid=handle(item.get('username')) or handle(item.get('uploader_id')) or handle(item.get('channel_id'))
         if not uid:
             for key in ('uploader_url','channel_url'):
                 value=item.get(key)
@@ -60,7 +62,7 @@ def normalize_yt(post,data):
                 try:
                     u=urlsplit(value); p=u.path.strip('/').split('/')
                     allowed={'youtube':('youtube.com',),'instagram':('instagram.com',),'twitter':('twitter.com','x.com'),'tiktok':('tiktok.com',),'facebook':('facebook.com',)}[post.platform]
-                    if any(u.hostname==h or (u.hostname or '').endswith('.'+h) for h in allowed) and len(p)==1 and p[0] not in {'profile.php','i','home','watch'} and (post.platform!='youtube' or p[0].startswith('@')):
+                    if any(u.hostname==h or (u.hostname or '').endswith('.'+h) for h in allowed) and len(p)==1 and p[0] not in {'profile.php','i','home','watch','accounts','explore','reels','reel','p','share','tv','stories'} and (post.platform!='youtube' or p[0].startswith('@')):
                         uid=handle(p[0])
                 except ValueError: pass
                 if uid: break
@@ -117,8 +119,14 @@ def inspect_post(post:Post, runner=fetch_json):
         engines=[([sys.executable,'-m','public_ig','--json','--',post.url],normalize_gallery)]
     if post.platform=='instagram' and post.kind=='video': engines=[(yt,normalize_yt)]
     if post.platform=='instagram' and post.kind=='short' and '/share/reel/' in post.url: engines=[(yt,normalize_yt)]
+    resolved=post
     for cmd,normalize in engines:
         data=runner(cmd)
+        if post.platform=='instagram' and post.kind=='short' and isinstance(data,dict):
+            try:
+                candidate=detect(data.get('webpage_url') or '')
+                if candidate.platform=='instagram' and candidate.kind=='video':resolved=candidate
+            except (ValueError,TypeError,AttributeError):pass
         parsed=normalize(post,data)
         for key in ('display_name','description','thumbnail','title'):
             if not result[key] and parsed[key]:result[key]=parsed[key]
@@ -127,6 +135,15 @@ def inspect_post(post:Post, runner=fetch_json):
             result.update(username=parsed['username'],username_source='metadata')
         result['metadata_available'] |= parsed['metadata_available']
         if result['username_source']=='metadata' and result['description'] and result['thumbnail']:break
+    # A successful video preview may contain only a display name. Read the
+    # matching public post's attribution without fetching media again.
+    if post.platform=='instagram' and resolved.kind=='video' and result['metadata_available'] and not result['username']:
+        extra=runner([sys.executable,'-m','public_ig','--metadata-only','--',resolved.url])
+        if isinstance(extra,dict):
+            uid=handle(extra.get('username'))
+            if uid:
+                result.update(username=uid,username_source='metadata')
+                result['display_name']=result['display_name'] or string(extra.get('display_name'))
     if result['username']:
         result['via']='via : @'+result['username']+' ('+LABELS[post.platform]+' user)'
     return result

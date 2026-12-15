@@ -1,4 +1,4 @@
-# AllSave v0.10 — yerel geliştirme prototipi
+# AllSave v0.10.1 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -19,6 +19,9 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.
+
+## v0.10.1 Reels kullanıcı adı
+- Reels ön izlemesi başarılı olup gerçek kullanıcı adı eksikse yalnızca aynı herkese açık gönderinin gömülü kullanıcı adı okunur. Görünen ad kullanıcı adı olarak tahmin edilmez. Via ve açıklama+via gerçek kullanıcı adı varsa etkinleşir; yoksa neden gösterilir. İndirme motorları değişmedi.
 
 ## v0.10 Sade arayüz
 - Link, yapıştır ve indir kontrolleri en üstte; format ve kalite ayarları açılır bölümde. Telefon ekranına uygun kompakt düzen ve Enter ile indirme.

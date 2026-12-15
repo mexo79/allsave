@@ -30,3 +30,12 @@ class PublicInstagramTests(unittest.TestCase):
     def test_cdn(self):
         for url in ('http://a.cdninstagram.com/a','https://a.cdninstagram.com.evil.org/a','https://127.0.0.1/a','https://u@a.fbcdn.net/a'):
             self.assertFalse(cdn(url))
+
+    def test_metadata_without_video_urls(self):
+        from public_ig import parse_metadata
+        r=parse_metadata(page({'code':'OTHER','user':{'username':'wrong'}},{'code':'ABC','owner':{'username':'correct','full_name':'Display'}}),'ABC')
+        self.assertEqual(r['username'],'correct')
+    def test_metadata_private(self):
+        from public_ig import parse_metadata
+        with self.assertRaisesRegex(PublicError,'access'):
+            parse_metadata(page({'code':'ABC','user':{'username':'private','is_private':True}}),'ABC')

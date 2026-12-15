@@ -112,7 +112,7 @@ def extract_node(node):
         caption=as_dict(as_dict(edges[0]).get('node')).get('text') if isinstance(edges,list) and edges else None
     return {'username':owner.get('username'),'caption':caption if isinstance(caption,str) else None,'items':items,'album':is_album}
 
-def parse_page(html,code):
+def matching_nodes(html,code):
     parser=Scripts();parser.feed(html)
     matches=[]
     for s in parser.values:
@@ -123,6 +123,10 @@ def parse_page(html,code):
         for node in objects(data):
             if node.get('shortcode')==code or node.get('code')==code:
                 matches.append(node)
+    return matches
+
+def parse_page(html,code):
+    matches=matching_nodes(html,code)
     # Prefer the album object, not a cover-only representation of that post.
     albums=[n for n in matches if 'carousel_media' in n or 'edge_sidecar_to_children' in n or n.get('media_type')==8 or n.get('product_type')=='carousel_container' or n.get('__typename') in ('GraphSidecar','XDTGraphSidecar')]
     candidates=albums or matches
@@ -133,6 +137,28 @@ def parse_page(html,code):
         except PublicError as e:
             if str(e)=='access':raise
     raise PublicError('missing_media')
+
+def parse_metadata(html,code):
+    """Read attribution only from the exact matching public post, not related posts."""
+    matches=matching_nodes(html,code)
+    for node in matches:
+        if node.get('is_private') is True or as_dict(node.get('owner')).get('is_private') is True or as_dict(node.get('user')).get('is_private') is True:
+            raise PublicError('access')
+    for node in matches:
+        for owner in (as_dict(node.get('owner')),as_dict(node.get('user'))):
+            username=owner.get('username')
+            if isinstance(username,str) and username.strip():
+                return {'username':username,'display_name':owner.get('full_name')}
+    raise PublicError('missing_media')
+
+def read_metadata(url):
+    p=detect(url)
+    if p.platform!='instagram' or p.kind not in {'post','video'}:raise PublicError('unsupported')
+    with fetch(p.url,'text/html') as r:
+        if r.headers.get_content_type()!='text/html':raise PublicError('missing_media')
+        raw=r.read(MAX_HTML+1)
+    if len(raw)>MAX_HTML:raise PublicError('missing_media')
+    return parse_metadata(raw.decode('utf-8','replace'),urlsplit(p.url).path.strip('/').split('/')[-1])
 
 def read_post(url):
     p=detect(url)
@@ -172,8 +198,10 @@ def save(post,folder,max_bytes):
             if not p.stat().st_size:raise PublicError('missing_media')
 
 def main():
-    a=argparse.ArgumentParser();a.add_argument('--directory',type=Path);a.add_argument('--max-bytes',type=int,default=2*1024**3);a.add_argument('--json',action='store_true');a.add_argument('url');args=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('--directory',type=Path);a.add_argument('--max-bytes',type=int,default=2*1024**3);a.add_argument('--json',action='store_true');a.add_argument('--metadata-only',action='store_true');a.add_argument('url');args=a.parse_args()
     try:
+        if args.metadata_only:
+            print(json.dumps(read_metadata(args.url),ensure_ascii=True));return 0
         post=read_post(args.url)
         if args.json:print(json.dumps(as_gallery(post),ensure_ascii=True))
         elif args.directory:save(post,args.directory,args.max_bytes)
