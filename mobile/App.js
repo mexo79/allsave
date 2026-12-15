@@ -49,9 +49,9 @@ function Home(){
   const [busy,setBusy]=useState(false);
   const post=detect(link);
   const name=post?.username||manual.trim().replace(/^@/,'');
-  const cr=post&&/^[A-Za-z0-9_.-]{1,100}$/.test(name||'')?'cr : @'+name+' ('+credits[post.platform]+' user)':null;
+  const cr=mode==='creator'&&post&&/^[A-Za-z0-9_.-]{1,100}$/.test(name||'')?'cr : @'+name+' ('+credits[post.platform]+' user)':null;
   const changeLink=value=>{setLink(value);setManual('');setCaption('');setNotice('');};
-  const copy=async value=>{if(!value)return;try{await Clipboard.setStringAsync(value);setNotice('Kopyalandı.');}catch{setNotice('Kopyalanamadı.');}};
+  const copy=async value=>{if(mode!=='creator'||!value)return;try{await Clipboard.setStringAsync(value);setNotice('Kopyalandı.');}catch{setNotice('Kopyalanamadı.');}};
   const pick=async()=>{
     if(busy)return;
     setBusy(true);setNotice('');
@@ -79,14 +79,14 @@ function Home(){
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel="İçerik üretici" onPress={()=>setMode('creator')} style={({pressed})=>[s.modeCard,s.creatorCard,pressed&&s.pressed]}>
       <Text style={s.modeIcon}>✦</Text><Text style={s.modeTitle}>İçerik üretici</Text>
-      <Text style={s.body}>Standart araçlar ve gelişmiş video, ses ve altyazı araçları.</Text>
+      <Text style={s.body}>Standart araçlar, CR ve açıklama kopyalama, gelişmiş video ve ses araçları.</Text>
       <Text style={s.muted}>Geliştirme süresince ücretsiz erişim</Text>
       <Text style={s.modeAction}>İçerik üretici moduna geç  →</Text>
     </Pressable>
     <Text style={s.footer}>Instagram · TikTok · X · Facebook</Text>
   </ScrollView></SafeAreaView>;
   return <SafeAreaView style={s.safe}><StatusBar barStyle="light-content"/><KeyboardAvoidingView style={s.flex} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-    <View style={s.top}><Text style={s.brand}>◈ AllSave</Text><Button secondary disabled={busy} label="Mod değiştir" onPress={()=>setMode(null)}/></View>
+    <View style={s.top}><Text style={s.brand}>◈ AllSave</Text><Button secondary disabled={busy} label="Mod değiştir" onPress={()=>{setMode(null);setCaption('');setManual('');setNotice('');}}/></View>
     <Text style={s.heading}>{mode==='creator'?'İçerik üretici':'Standart'}</Text>
     <Text style={s.sub}>{mode==='creator'?'Medya ve üretim araçların tek yerde.':'Bağlantılarını ve medya dosyalarını yönet.'}</Text>
     {mode==='creator'&&<View style={s.panel}>
@@ -111,11 +111,13 @@ function Home(){
       </View>
       {!!link.trim()&&<Text style={post?s.success:s.muted}>{post?'✓ '+post.platform:'Desteklenen tekil gönderi bağlantısını gir.'}</Text>}
       {post&&<>
-        {!post.username&&<TextInput style={s.input} accessibilityLabel="Kullanıcı adı" placeholder="@kullanıcı adı (isteğe bağlı)" placeholderTextColor="#8e929d" value={manual} onChangeText={setManual} autoCapitalize="none" autoCorrect={false}/>}
-        <TextInput style={[s.input,s.caption]} multiline placeholder="Açıklama (isteğe bağlı)" placeholderTextColor="#8e929d" value={caption} onChangeText={setCaption} accessibilityLabel="Açıklama"/>
-        {!!cr&&<Text selectable style={s.body}>{cr}</Text>}
-        <View style={s.row}><Button secondary label="CR kopyala" disabled={!cr} onPress={()=>copy(cr)}/><Button secondary label="@user kopyala" disabled={!cr} onPress={()=>copy('@'+name)}/></View>
-        <View style={s.row}><Button secondary label="Açıklamayı kopyala" disabled={!caption.trim()} onPress={()=>copy(caption)}/><Button secondary label="Açıklama + CR" disabled={!caption.trim()||!cr} onPress={()=>copy(caption+'\n\n'+cr)}/></View>
+        {mode==='creator'&&<>
+          {!post.username&&<TextInput style={s.input} accessibilityLabel="Kullanıcı adı" placeholder="@kullanıcı adı (isteğe bağlı)" placeholderTextColor="#8e929d" value={manual} onChangeText={setManual} autoCapitalize="none" autoCorrect={false}/>}
+          <TextInput style={[s.input,s.caption]} multiline placeholder="Açıklama (isteğe bağlı)" placeholderTextColor="#8e929d" value={caption} onChangeText={setCaption} accessibilityLabel="Açıklama"/>
+          {!!cr&&<Text selectable style={s.body}>{cr}</Text>}
+          <View style={s.row}><Button secondary label="CR kopyala" disabled={!cr} onPress={()=>copy(cr)}/><Button secondary label="@user kopyala" disabled={!cr} onPress={()=>copy('@'+name)}/></View>
+          <View style={s.row}><Button secondary label="Açıklamayı kopyala" disabled={!caption.trim()} onPress={()=>copy(caption)}/><Button secondary label="Açıklama + CR" disabled={!caption.trim()||!cr} onPress={()=>copy(caption+'\n\n'+cr)}/></View>
+        </>}
         <Button label="Orijinal gönderiyi aç" onPress={()=>Linking.openURL(post.url).catch(()=>Alert.alert('Bağlantı açılamadı'))}/>
         <Text style={s.muted}>Platformdan medya indirme bu ön sürümde bağlı değil.</Text>
       </>}
