@@ -3,12 +3,15 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import wave
+import struct
+import sys
 from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from creator_api import app, make_ass, ass_time, turkish_rows
+from creator_api import app, make_ass, ass_time, turkish_rows, read_speech_wav, execute_reporting
 
 class CreatorTests(unittest.TestCase):
     def test_translation_preserves_interval(self):
@@ -33,7 +36,7 @@ class CreatorTests(unittest.TestCase):
         whisper=SimpleNamespace(transcribe=lambda *a,**kw: ([seg],SimpleNamespace(language="en")))
         translator=SimpleNamespace(translate=lambda text: "Günaydın.")
         with patch("creator_api.ingest",return_value=(Path("test.mp4"),4,180,320)), \
-             patch("creator_api.ffmpeg"), patch("creator_api.model",return_value=whisper), \
+             patch("creator_api.ffmpeg"), patch("creator_api.read_speech_wav",return_value=object()), patch("creator_api.model",return_value=whisper), \
              patch("creator_api.english_turkish_model",return_value=translator), \
              patch("creator_api.suggested_position",return_value=(50,72,False)):
             response=TestClient(app).post("/api/transcribe",files={"file":("test.mp4",b"fake","video/mp4")},
@@ -46,7 +49,7 @@ class CreatorTests(unittest.TestCase):
     def test_auto_speech_language(self):
         seg=SimpleNamespace(start=1.0,end=3.0,text="Hello.")
         with patch("creator_api.ingest",return_value=(Path("test.mp4"),4,180,320)), \
-             patch("creator_api.ffmpeg"), patch("creator_api.model") as load, \
+             patch("creator_api.ffmpeg"), patch("creator_api.read_speech_wav",return_value=object()), patch("creator_api.model") as load, \
              patch("creator_api.suggested_position",return_value=(50,72,False)):
             load.return_value.transcribe.return_value=([seg],SimpleNamespace(language="en",language_probability=.96))
             response=TestClient(app).post("/api/transcribe",files={"file":("test.mp4",b"fake","video/mp4")},
@@ -55,6 +58,37 @@ class CreatorTests(unittest.TestCase):
             self.assertIsNone(load.return_value.transcribe.call_args.kwargs["language"])
             self.assertEqual(response.json()["language"],"en")
             self.assertAlmostEqual(response.json()["language_probability"],.96)
+
+    def test_pcm_bypasses_pyav(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder)/"speech.wav"
+            with wave.open(str(p),"wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(16000)
+                wav.writeframes(struct.pack("<hhh",-32768,0,16384))
+            samples=read_speech_wav(p)
+            self.assertEqual(str(samples.dtype),"float32")
+            self.assertEqual(samples.tolist(),[-1.0,0.0,0.5])
+
+    def test_reporting_process_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lines=[]
+            status,_=execute_reporting([sys.executable,"-c","print('first',flush=True); print('second',flush=True)"],
+                                       folder,10,lines.append)
+            self.assertEqual(status,0)
+            self.assertEqual(lines,["first","second"])
+
+    def test_progress_error_record(self):
+        client=TestClient(app)
+        job="f"*32
+        r=client.post("/api/import-link",json={"url":"https://youtu.be/abcdefghijk","authorized":True},
+                      headers={"X-AllSave-Job":job})
+        self.assertEqual(r.status_code,400)
+        p=client.get("/api/progress/"+job)
+        self.assertEqual(p.status_code,200)
+        self.assertEqual(p.json()["stage"],"İşlem başarısız")
+        self.assertIsNone(p.json()["percent"])
 
     def test_manual_position(self):
         raw=json.dumps([{"start":0,"end":1,"text":"Merhaba dünya"}])
