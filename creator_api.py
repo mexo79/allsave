@@ -10,6 +10,9 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
+from pydantic import BaseModel, Field
+from platforms import detect
+from engine import collect, Options, DownloadError, run as run_engine
 
 app = FastAPI(title="AllSave Creator PC test", docs_url=None, redoc_url=None, openapi_url=None)
 PORT = 8766
@@ -64,6 +67,9 @@ def ingest(upload, root):
             dest.write(part)
     if total == 0:
         raise HTTPException(400, "Boş dosya.")
+    return probe(path, root)
+
+def probe(path, root):
     raw = run(["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
                "-show_streams", "-show_format", "-of", "json", str(path)], root, 30)
     info = json.loads(raw)
@@ -85,6 +91,75 @@ def ingest(upload, root):
 def ffmpeg(root, path, *args):
     run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
          "-i", str(path), *args], root)
+
+class ImportLink(BaseModel):
+    url: str = Field(max_length=2048)
+    authorized: bool = False
+
+def creator_post(url):
+    try:
+        post = detect(url)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if post.platform not in {"instagram", "tiktok", "twitter", "facebook"}:
+        raise HTTPException(400, "Bu platform İçerik Üretici modunda desteklenmiyor.")
+    if post.kind == "photo":
+        raise HTTPException(400, "Video içeren bir gönderi seç.")
+    return post
+
+def creator_runner(args):
+    args = list(args)
+    if args[2] == "yt_dlp":
+        # Do not enable generic or other-platform extractors through redirects.
+        args[3:3] = ["--use-extractors", "(?i)^(instagram|tiktok|twitter|facebook)(:.*)?$",
+                     "--match-filter", "live_status != is_live & live_status != is_upcoming & duration <=? 600"]
+        if "--max-filesize" in args:
+            args[args.index("--max-filesize")+1] = str(MAX_BYTES)
+    elif args[2] == "public_ig":
+        args[args.index("--max-bytes")+1] = str(MAX_BYTES)
+    return run_engine(args)
+
+@app.post("/api/import-link")
+def import_link(body: ImportLink):
+    post = creator_post(body.url)
+    if not body.authorized:
+        raise HTTPException(400, "İşleme hakkına sahip olduğun bir video seç.")
+    if not slot.acquire(False):
+        raise HTTPException(429, "Başka işlem sürüyor.")
+    root = None
+    keep = False
+    try:
+        try:
+            root, files = collect(post, runner=creator_runner, options=Options("video", "best"))
+        except DownloadError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if len(files) != 1:
+            raise HTTPException(422, "Tek video içeren bir gönderi seç veya videoyu dosya olarak yükle.")
+        path = files[0]
+        if path.stat().st_size > MAX_BYTES:
+            raise HTTPException(413, "Video en fazla 200 MB olabilir.")
+        probe(path, root)
+        # Preserve compatible original MP4. Transcode only if browser compatibility requires it.
+        info = json.loads(run(["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+                              "-show_streams", "-of", "json", str(path)], root, 30))
+        streams = info.get("streams", [])
+        v = next((s for s in streams if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")), {})
+        audio = [s for s in streams if s.get("codec_type") == "audio"]
+        if path.suffix.lower() != ".mp4" or v.get("codec_name") != "h264" or v.get("pix_fmt") != "yuv420p" or any(s.get("codec_name") != "aac" for s in audio):
+            ffmpeg(root, path, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                   "-c:v", "libx264", "-crf", "18", "-preset", "fast", "-pix_fmt", "yuv420p",
+                   "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "creator-import.mp4")
+            path = root / "creator-import.mp4"
+        if not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES:
+            raise HTTPException(413, "Hazırlanan video boyut sınırını aştı.")
+        keep = True
+        return FileResponse(path, filename="allsave-video.mp4", media_type="video/mp4",
+                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+                            background=BackgroundTask(shutil.rmtree, root, ignore_errors=True))
+    finally:
+        if root is not None and not keep:
+            shutil.rmtree(root, ignore_errors=True)
+        slot.release()
 
 @lru_cache(maxsize=1)
 def model():
