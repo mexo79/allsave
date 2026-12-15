@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from platforms import detect
+from prepared import PreparedStore
 from engine import collect, Options, DownloadError, EngineFailure, classify_error, TIMEOUT_SECONDS, run as run_engine
 
 app = FastAPI(title="AllSave Creator PC test", docs_url=None, redoc_url=None, openapi_url=None)
@@ -26,6 +27,7 @@ MAX_BYTES = 200 * 1024 * 1024
 MAX_SECONDS = 600
 slot = threading.BoundedSemaphore(1)
 ROOT = Path(__file__).resolve().parent
+editor_sources = PreparedStore()
 LANGUAGES = {"auto", "tr", "en", "de", "fr", "es", "it", "ar", "nl", "ru", "pt"}
 STYLES = {"white": "&H00FFFFFF", "yellow": "&H0000DDFF", "mint": "&H00B8FF83"}
 
@@ -156,6 +158,42 @@ def ingest(upload, root):
     if total == 0:
         raise HTTPException(400, "Boş dosya.")
     return probe(path, root)
+
+def editor_input(upload, source_token, root):
+    if source_token:
+        if upload is not None:
+            raise HTTPException(400, "Tek bir video kaynağı seç.")
+        item = editor_sources.acquire(source_token, 1)
+        if item is None:
+            raise HTTPException(404, "Video oturumu sona erdi. Linkten videoyu yeniden aç.")
+        try:
+            path = root / "source.media"
+            shutil.copyfile(item[0], path)
+            return probe(path, root)
+        finally:
+            editor_sources.release(source_token)
+    if upload is None:
+        raise HTTPException(400, "Önce bir video seç.")
+    return ingest(upload, root)
+
+@app.api_route("/api/editor-source/{token}", methods=["GET", "HEAD"])
+def editor_preview(token: str):
+    item = editor_sources.acquire(token, 1)
+    if item is None:
+        raise HTTPException(404, "Video oturumu sona erdi.")
+    path, _ = item
+    if not path.is_file():
+        editor_sources.release(token)
+        raise HTTPException(404, "Video artık mevcut değil.")
+    # No attachment or filename: this is a playable editor resource, not an export.
+    return FileResponse(path, media_type="video/mp4",
+                        headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"},
+                        background=BackgroundTask(editor_sources.release,token))
+
+@app.delete("/api/editor-source/{token}")
+def editor_discard(token: str):
+    editor_sources.discard(token)
+    return {"ok":True}
 
 def probe(path, root):
     raw = run(["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
@@ -295,11 +333,14 @@ def import_link(body: ImportLink):
             path = root / "creator-import.mp4"
         if not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES:
             raise HTTPException(413, "Hazırlanan video boyut sınırını aştı.")
-        report("Video hazır", 100, 0)
+        try:
+            session = editor_sources.add(root, [path], "creator")
+        except RuntimeError as exc:
+            raise HTTPException(429, str(exc)) from exc
         keep = True
-        return FileResponse(path, filename="allsave-video.mp4", media_type="video/mp4",
-                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-                            background=BackgroundTask(shutil.rmtree, root, ignore_errors=True))
+        report("Video düzenlemeye hazır", 100, 0)
+        return {"source_token":session["token"],"preview_url":"/api/editor-source/"+session["token"],
+                "duration":duration,"size":path.stat().st_size,"expires_in":session["expires_in"]}
     finally:
         if root is not None and not keep:
             shutil.rmtree(root, ignore_errors=True)
@@ -411,7 +452,7 @@ def read_speech_wav(path):
     return samples.astype(np.float32) / np.float32(32768.0)
 
 @app.post("/api/transcribe")
-def transcribe(file: UploadFile = File(...), language: str = Form("auto"), target: str = Form("original")):
+def transcribe(file: UploadFile | None = File(None), language: str = Form("auto"), target: str = Form("original"), source_token: str = Form("")):
     if language not in LANGUAGES or target not in {"original", "en", "tr"}:
         raise HTTPException(400, "Geçersiz dil.")
     if target == "tr" and language not in {"auto", "en", "tr"}:
@@ -422,7 +463,7 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
         with tempfile.TemporaryDirectory(prefix="allsave-creator-") as folder:
             root = Path(folder)
             report("Video doğrulanıyor")
-            path, duration, _, _ = ingest(file, root)
+            path, duration, _, _ = editor_input(file, source_token, root)
             ffmpeg(root, path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "speech.wav", duration=duration, stage="Konuşma sesi hazırlanıyor")
             report("Konuşma modeli yükleniyor")
             try:
@@ -514,17 +555,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """ + "\n".join(events) + "\n"
 
 @app.post("/api/export")
-def export(file: UploadFile = File(...), operation: str = Form(...),
+def export(file: UploadFile | None = File(None), operation: str = Form(...),
            segments: str = Form("[]"), x: float = Form(50), y: float = Form(72),
            style: str = Form("white"), size: float = Form(5),
-           audio_format: str = Form("mp3"), start: float = Form(0), end: float = Form(0)):
+           audio_format: str = Form("mp3"), start: float = Form(0), end: float = Form(0), source_token: str = Form("")):
     if not slot.acquire(False):
         raise HTTPException(429, "Başka işlem sürüyor.")
     root = Path(tempfile.mkdtemp(prefix="allsave-creator-"))
     keep = False
     try:
         report("Video doğrulanıyor")
-        path, duration, w, h = ingest(file, root)
+        path, duration, w, h = editor_input(file, source_token, root)
         if operation == "subtitle":
             (root / "captions.ass").write_text(make_ass(segments, duration, w, h, x, y, style, size), encoding="utf-8")
             name, mime = "allsave-subtitles.mp4", "video/mp4"
@@ -557,7 +598,7 @@ def export(file: UploadFile = File(...), operation: str = Form(...),
         if not output.is_file() or not output.stat().st_size:
             raise HTTPException(422, "Çıktı oluşturulamadı.")
         keep = True
-        return FileResponse(output, filename=name, media_type=mime, headers={"Cache-Control": "no-store"},
+        return FileResponse(output, media_type=mime, headers={"Cache-Control": "no-store"},
                             background=BackgroundTask(shutil.rmtree, root, ignore_errors=True))
     finally:
         if not keep:
