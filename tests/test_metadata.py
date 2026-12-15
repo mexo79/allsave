@@ -6,14 +6,14 @@ class MetadataTests(unittest.TestCase):
     def test_tiktok_via_and_caption(self):
         post=detect('https://www.tiktok.com/@user3131/video/123')
         r=inspect_post(post,lambda cmd:{'uploader_id':'@user3131','description':'İlk satır\n#etiket','thumbnail':'https://p16.tiktokcdn.com/photo.jpg'} if cmd[2]=='yt_dlp' else [])
-        self.assertEqual(r['via'],'via : @user3131 (tiktok user)')
+        self.assertEqual(r['via'],'cr : @user3131 (tiktok user)')
         self.assertEqual(r['description'],'İlk satır\n#etiket')
         self.assertEqual(r['username_source'],'metadata')
     def test_instagram_gallery(self):
         post=detect('https://instagram.com/p/ABC')
         data=[[2,'',{'owner':{'username':'photo.user'},'caption':'Açıklama'}],[3,'https://s.cdninstagram.com/one.jpg',{'extension':'jpg'}],[3,'https://s.cdninstagram.com/two.jpg',{'extension':'jpg'}]]
         r=inspect_post(post,lambda cmd:data if cmd[2]=='public_ig' else None)
-        self.assertEqual(r['via'],'via : @photo.user (instagram user)')
+        self.assertEqual(r['via'],'cr : @photo.user (instagram user)')
         self.assertEqual(r['description'],'Açıklama')
         self.assertEqual(len(r['images']),2)
     def test_short_link(self):
@@ -22,7 +22,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(r['username'],'resolved')
     def test_url_fallback(self):
         r=inspect_post(detect('https://x.com/test_user/status/1'),lambda cmd:None)
-        self.assertEqual(r['via'],'via : @test_user (twitter user)')
+        self.assertEqual(r['via'],'cr : @test_user (twitter user)')
         self.assertEqual(r['username_source'],'url')
         self.assertFalse(r['metadata_available'])
         self.assertIsNone(r['description'])
@@ -45,7 +45,7 @@ class MetadataTests(unittest.TestCase):
             return {'username':'actual.creator','display_name':'BERSERK'}
         r=inspect_post(detect('https://instagram.com/reel/ABC'),fake)
         self.assertEqual(calls,['yt_dlp','public_ig'])
-        self.assertEqual(r['via'],'via : @actual.creator (instagram user)')
+        self.assertEqual(r['via'],'cr : @actual.creator (instagram user)')
         self.assertEqual(r['description'],'Caption')
     def test_reel_does_not_invent_handle(self):
         def fake(cmd):

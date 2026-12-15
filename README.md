@@ -1,4 +1,4 @@
-# AllSave v0.10.1 — yerel geliştirme prototipi
+# AllSave v0.10.2 — yerel geliştirme prototipi
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -20,8 +20,11 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.
 
+## v0.10.2 Atıf biçimi
+- Kullanıcıya gösterilen atıf metni `cr : @kullanıcı (platform user)` oldu. API uyumluluğu için mevcut `via` alan adı korundu; indirme motorları değişmedi.
+
 ## v0.10.1 Reels kullanıcı adı
-- Reels ön izlemesi başarılı olup gerçek kullanıcı adı eksikse yalnızca aynı herkese açık gönderinin gömülü kullanıcı adı okunur. Görünen ad kullanıcı adı olarak tahmin edilmez. Via ve açıklama+via gerçek kullanıcı adı varsa etkinleşir; yoksa neden gösterilir. İndirme motorları değişmedi.
+- Reels ön izlemesi başarılı olup gerçek kullanıcı adı eksikse yalnızca aynı herkese açık gönderinin gömülü kullanıcı adı okunur. Görünen ad kullanıcı adı olarak tahmin edilmez. CR ve açıklama+CR gerçek kullanıcı adı varsa etkinleşir; yoksa neden gösterilir. İndirme motorları değişmedi.
 
 ## v0.10 Sade arayüz
 - Link, yapıştır ve indir kontrolleri en üstte; format ve kalite ayarları açılır bölümde. Telefon ekranına uygun kompakt düzen ve Enter ile indirme.
@@ -74,7 +77,7 @@ FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçala
 
 ## v0.3 yenilikleri
 - Link algılandığında otomatik ön izleme isteği: varsa kapak görseli, çoklu fotoğraf görselleri, paylaşan hesabın kullanıcı adı ve gönderi açıklaması gösterilir.
-- Kullanıcı adı, via metni (ör. via : @user3131 (tiktok user)), açıklama ve açıklama + via ayrı ayrı kopyalanabilir.
+- Kullanıcı adı, CR metni (ör. cr : @user3131 (tiktok user)), açıklama ve açıklama + CR ayrı ayrı kopyalanabilir.
 - Gerçek kullanıcı adı bulunamazsa TikTok/X doğrudan gönderi adresindeki kullanıcı adı ayrı kaynak etiketiyle gösterilir. Görünen ad veya sayısal kimlik kullanıcı adı olarak uydurulmaz. Açıklama bulunamazsa kopyalama düğmesi gösterilmez.
 - Ön izleme yt-dlp ve gallery-dl çıktılarından en iyi çabayla alınır; her motor 20 saniye ile sınırlıdır. Ön izleme başarısız olsa da indirme denenebilir. Görseller yalnızca izinli CDN adreslerinden doğrudan tarayıcıda yüklenir; video oynatma henüz yok.
 - API: POST /api/preview {"url":"..."}; kullanıcı adı, kaynak, açıklama, via, görseller, metadata_available döner. Canlı platform testleri gereklidir.

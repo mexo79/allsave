@@ -7,7 +7,7 @@ from engine import DownloadError
 class ApiTests(unittest.TestCase):
     def setUp(self):self.client=TestClient(app)
     def test_health(self):
-        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.10.1')
+        r=self.client.get('/api/health');self.assertEqual(r.status_code,200);self.assertEqual(r.json()['version'],'0.10.2')
     def test_detect(self):
         r=self.client.post('/api/detect',json={'url':'https://x.com/u/status/123?s=1'})
         self.assertEqual(r.json()['platform'],'twitter')
@@ -32,9 +32,9 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(self.client.post('/api/download',json={'url':'https://x.com/u/status/1','authorized':True}).status_code,422)
 
     def test_preview(self):
-        with patch('main.inspect_post',return_value={'username':'user3131','description':'hello','via':'via : @user3131 (tiktok user)'}) as mock:
+        with patch('main.inspect_post',return_value={'username':'user3131','description':'hello','via':'cr : @user3131 (tiktok user)'}) as mock:
             r=self.client.post('/api/preview',json={'url':'https://www.tiktok.com/@user3131/video/123'})
-            self.assertEqual(r.status_code,200);self.assertEqual(r.json()['via'],'via : @user3131 (tiktok user)')
+            self.assertEqual(r.status_code,200);self.assertEqual(r.json()['via'],'cr : @user3131 (tiktok user)')
             self.assertEqual(r.json()['description'],'hello')
             self.assertEqual(mock.call_args.args[0].platform,'tiktok')
     def test_preview_invalid(self):

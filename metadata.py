@@ -145,5 +145,5 @@ def inspect_post(post:Post, runner=fetch_json):
                 result.update(username=uid,username_source='metadata')
                 result['display_name']=result['display_name'] or string(extra.get('display_name'))
     if result['username']:
-        result['via']='via : @'+result['username']+' ('+LABELS[post.platform]+' user)'
+        result['via']='cr : @'+result['username']+' ('+LABELS[post.platform]+' user)'
     return result
