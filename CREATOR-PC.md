@@ -10,3 +10,6 @@ After installing the creator requirements, install httpx with `.venv\Scripts\pyt
 
 ## English to Turkish captions
 Select English (or automatic speech detection) and Turkish as subtitle language. Whisper transcribes the English audio, then Argos Translate translates full speech segments locally. On first use the English–Turkish package downloads from the official model index. No API key or per-use translation fee. Turkish speech can also be kept as Turkish; other source languages to Turkish are not yet supported. Long translated segments are split with approximate proportional timing. Manual position is retained when regenerating captions for the same video. Actual model quality and installation need a PC test.
+
+## Progress and audio decoding
+The browser shows phase-level progress, elapsed time and estimated remaining time when measurable. Video/audio streams can have separate progress phases; model initialization and public-page fallback do not expose a reliable percentage. FFmpeg output timestamps drive render progress, Whisper segment timestamps approximate speech progress, and translation progress counts source segments. The PCM WAV is read as a float32 NumPy array before calling Whisper to avoid PyAV metadata_errors incompatibility. Restart the local server and hard-refresh after updating. Real Windows/model tests are still required.
