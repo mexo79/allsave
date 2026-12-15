@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import time
+import wave
 from contextvars import ContextVar
 import math
 import shutil
@@ -56,36 +57,35 @@ def progress_status(key: str):
 
 def execute_reporting(args, cwd, timeout, on_line):
     """Read incremental machine output while preserving stderr for classification."""
-    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-        start = time.monotonic()
-        with subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL,
-                              stdout=output, stderr=errors) as process:
-            offset, pending = 0, b""
-            try:
-                while True:
-                    output.seek(offset)
-                    data = output.read()
-                    offset += len(data)
-                    lines = (pending + data).split(b"\n")
-                    pending = lines.pop()
-                    for line in lines:
-                        on_line(line.decode("utf-8", errors="replace").strip())
-                    if process.poll() is not None:
-                        # Flush any lines written between the read and poll.
-                        output.seek(offset)
-                        for line in (pending + output.read()).splitlines():
+    with tempfile.TemporaryDirectory(prefix="allsave-progress-") as folder:
+        outpath = Path(folder) / "stdout"
+        with outpath.open("wb") as output, tempfile.TemporaryFile() as errors:
+            start = time.monotonic()
+            with subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL,
+                                  stdout=output, stderr=errors) as process, outpath.open("rb") as reader:
+                pending = b""
+                try:
+                    while True:
+                        data = reader.read()
+                        lines = (pending + data).split(b"\n")
+                        pending = lines.pop()
+                        for line in lines:
                             on_line(line.decode("utf-8", errors="replace").strip())
-                        break
-                    if time.monotonic()-start > timeout:
-                        raise subprocess.TimeoutExpired(args, timeout)
-                    time.sleep(.2)
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait()
-            errors.seek(0, 2)
-            errors.seek(max(0, errors.tell()-65536))
-            return process.returncode, errors.read().decode("utf-8", errors="replace")
+                        if process.poll() is not None:
+                            for line in (pending + reader.read()).splitlines():
+                                on_line(line.decode("utf-8", errors="replace").strip())
+                            break
+                        if time.monotonic()-start > timeout:
+                            raise subprocess.TimeoutExpired(args, timeout)
+                        time.sleep(.2)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+                errors.seek(0, 2)
+                errors.seek(max(0, errors.tell()-65536))
+                return process.returncode, errors.read().decode("utf-8", errors="replace")
+
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
@@ -399,6 +399,17 @@ def turkish_rows(segments, duration, translator):
             result.append({"start": t0, "end": t1, "text": chunk})
     return result
 
+def read_speech_wav(path):
+    """FFmpeg provides mono 16-bit 16 kHz PCM; bypass PyAV's version-dependent API."""
+    import numpy as np
+    with wave.open(str(path), "rb") as wav:
+        if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getcomptype()) != (1, 2, 16000, "NONE"):
+            raise ValueError("Unexpected speech WAV format")
+        samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
+    if not samples.size:
+        raise ValueError("Empty speech WAV")
+    return samples.astype(np.float32) / np.float32(32768.0)
+
 @app.post("/api/transcribe")
 def transcribe(file: UploadFile = File(...), language: str = Form("auto"), target: str = Form("original")):
     if language not in LANGUAGES or target not in {"original", "en", "tr"}:
@@ -412,7 +423,7 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
             root = Path(folder)
             report("Video doğrulanıyor")
             path, duration, _, _ = ingest(file, root)
-            ffmpeg(root, path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "speech.wav", duration=duration, stage="Konuşma sesi hazırlanıyor")
+            ffmpeg(root, path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "speech.wav", duration=duration, stage="Konuşma sesi hazırlanıyor")
             report("Konuşma modeli yükleniyor")
             try:
                 speech_model = model()
@@ -421,7 +432,7 @@ def transcribe(file: UploadFile = File(...), language: str = Form("auto"), targe
                 raise HTTPException(503, f"Konuşma modeli yüklenemedi ({type(exc).__name__}). VS Code terminalindeki Whisper hatasını kontrol et.") from exc
             try:
                 report("Konuşma dili ve ses analiz ediliyor")
-                segments, info = speech_model.transcribe(str(root / "speech.wav"),
+                segments, info = speech_model.transcribe(read_speech_wav(root / "speech.wav"),
                     language=None if language == "auto" else language,
                     task="translate" if target == "en" else "transcribe",
                     word_timestamps=True, vad_filter=True)
