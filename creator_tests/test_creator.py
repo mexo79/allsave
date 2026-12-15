@@ -11,9 +11,30 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from creator_api import app, make_ass, ass_time, turkish_rows, read_speech_wav, execute_reporting, name_spans, translate_preserving_names
+from creator_api import app, make_ass, ass_time, turkish_rows, read_speech_wav, execute_reporting, name_spans, translate_preserving_names, contextual_rows
 
 class CreatorTests(unittest.TestCase):
+    def test_context_translation_keeps_timing_and_source(self):
+        segment=SimpleNamespace(start=1.,end=4.,text="MrBeast knocked it out of the park.")
+        with patch("creator_api.contextual_batch",return_value=[{"id":0,"text":"MrBeast harika iş çıkardı."}]) as request:
+            rows=contextual_rows([segment],5,"en","tr",("MrBeast",))
+            self.assertEqual(rows,[{"start":1.,"end":4.,"text":"MrBeast harika iş çıkardı.","source_text":segment.text}])
+            self.assertEqual(request.call_args.args[0]["target_language"],"tr")
+
+    def test_context_rejects_missing_name_or_cue(self):
+        segment=SimpleNamespace(start=1.,end=4.,text="I met Apple.")
+        for bad in [[{"id":0,"text":"Elmayla tanıştım."}],[],[{"id":1,"text":"Apple"}]]:
+            with patch("creator_api.contextual_batch",return_value=bad):
+                with self.assertRaises(ValueError):
+                    contextual_rows([segment],5,"en","tr",("Apple",))
+
+    def test_context_turkish_to_english(self):
+        segment=SimpleNamespace(start=1.,end=3.,text="Bu iş yılan hikâyesine döndü.")
+        with patch("creator_api.contextual_batch",return_value=[{"id":0,"text":"This has dragged on forever."}]) as request:
+            rows=contextual_rows([segment],4,"tr","en")
+            self.assertEqual(rows[0]["text"],"This has dragged on forever.")
+            self.assertEqual(request.call_args.args[0]["source_language"],"tr")
+
     def test_proper_name_detection(self):
         text="I met John Smith in New York with MrBeast and @creator."
         names=[text[a:b] for a,b in name_spans(text)]
