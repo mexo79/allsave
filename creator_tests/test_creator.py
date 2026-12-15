@@ -43,6 +43,19 @@ class CreatorTests(unittest.TestCase):
             self.assertEqual(data["subtitle_language"],"tr")
             self.assertEqual(data["segments"],[{"start":1.0,"end":3.0,"text":"Günaydın."}])
 
+    def test_auto_speech_language(self):
+        seg=SimpleNamespace(start=1.0,end=3.0,text="Hello.")
+        with patch("creator_api.ingest",return_value=(Path("test.mp4"),4,180,320)), \
+             patch("creator_api.ffmpeg"), patch("creator_api.model") as load, \
+             patch("creator_api.suggested_position",return_value=(50,72,False)):
+            load.return_value.transcribe.return_value=([seg],SimpleNamespace(language="en",language_probability=.96))
+            response=TestClient(app).post("/api/transcribe",files={"file":("test.mp4",b"fake","video/mp4")},
+                                          data={"target":"original"})
+            self.assertEqual(response.status_code,200)
+            self.assertIsNone(load.return_value.transcribe.call_args.kwargs["language"])
+            self.assertEqual(response.json()["language"],"en")
+            self.assertAlmostEqual(response.json()["language_probability"],.96)
+
     def test_manual_position(self):
         raw=json.dumps([{"start":0,"end":1,"text":"Merhaba dünya"}])
         script=make_ass(raw,2,1080,1920,35,65,"yellow",5)
