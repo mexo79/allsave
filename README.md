@@ -2,6 +2,14 @@
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
+## Mobil uygulama — pano ve paylaşım kuralları (planlanan)
+- Uygulama açılışında, ön plana dönüşünde veya arka planda pano okunmaz. Pano yoklaması ve otomatik yapıştırma yoktur.
+- iOS 16+ için sistemin UIPasteControl bileşeni veya metin alanının yerleşik Yapıştır eylemi kullanılacak. Kullanıcının doğrudan yapıştırma eylemiyle sistem onay penceresini tetiklememek hedeflenir; UIPasteboard.general.string ile otomatik okuma yapılmaz.
+- iOS Share Extension ve Android paylaşım hedefi ile desteklenen tekil gönderi URL'leri doğrudan alınabilecek. Yalnızca kullanıcının paylaştığı içerik işlenir.
+- Paylaşım/yapıştırma ile alınan URL normal doğrulama akışına girer. İndirme ancak kullanıcının eylemiyle başlar.
+- Kabul testleri: ilk açılış ve tekrar açılışta pano izni yok; başka uygulamadan link kopyalama sonrası sistem Yapıştır eylemi; paylaşım menüsünden link alma; geçersiz link reddi. iPhone üzerinde gerçek cihaz testi yapılmadan tamamlandı sayılmaz.
+- Apple dokümantasyonu: https://developer.apple.com/documentation/uikit/uipastecontrol ve https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html
+
 ## Windows'ta başlatma
 1. Python 3.11 veya daha yeni sürümünü python.org üzerinden yükle. Python Launcher (py) seçeneği açık olsun.
 2. Depoyu Git ile klonla ve VS Code ile aç.
