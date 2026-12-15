@@ -60,6 +60,9 @@ def has_ffmpeg():
 
 def order(post, options=Options()):
     if post.platform=='youtube' or options.mode!='all': return ('yt_dlp',)
+    if post.platform=='instagram' and post.kind=='video':
+        return ('yt_dlp','public_ig') if '/reel/' in post.url else ('yt_dlp','gallery_dl')
+    if post.platform=='instagram' and post.kind=='short' and '/share/reel/' in post.url: return ('yt_dlp',)
     if post.kind=='video': return ('yt_dlp','gallery_dl')
     # A /p/ URL may be a mixed carousel. A video-only fallback can silently omit photos.
     if post.platform=='instagram' and post.kind=='post': return ('public_ig',)
@@ -94,9 +97,13 @@ def run(cmd):
         status=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=errors,timeout=TIMEOUT_SECONDS,check=False).returncode
         errors.seek(0,2)
         errors.seek(max(0,errors.tell()-65536))
-        reason=classify_error(errors.read().decode('utf-8',errors='replace'))
-        if status or reason!='unknown':
-            if reason!='unknown': raise EngineFailure(reason)
+        diagnostic=errors.read().decode('utf-8',errors='replace')
+        # yt-dlp often writes nonfatal warnings to stderr even after a successful download.
+        # gallery-dl can return zero on a logged extractor error.
+        if status or (cmd[2]=='gallery_dl' and re.search(r'\[error\]',diagnostic,re.I)):
+            reason=classify_error(diagnostic)
+            if reason!='unknown':raise EngineFailure(reason)
+            return status or 1
         return status
 
 def natural_key(path):
@@ -109,6 +116,7 @@ def collect(post: Post, runner=run, options=Options()):
     if post.kind=='photo' and options.mode!='all':
         raise DownloadError('Bu fotoğraf gönderisi için Tüm medya seçeneğini kullan.')
     allowed=MEDIA if options.mode=='all' else (VIDEOS if options.mode=='video' else {'.mp3'})
+    if post.platform=='instagram' and (post.kind=='video' or '/share/reel/' in post.url) and options.mode=='all': allowed=VIDEOS
     root=Path(tempfile.mkdtemp(prefix='allsave-'))
     try:
         timed_out=False

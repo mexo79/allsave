@@ -49,7 +49,7 @@ def detect(raw: str) -> Post:
             return Post('youtube',urlunsplit(('https','www.youtube.com','/watch',urlencode({'v':video_id}),'')),'video')
     elif platform == 'instagram':
         host='www.instagram.com'
-        m = re.fullmatch(r'/(?:[A-Za-z0-9_.]+/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)', path)
+        m = re.fullmatch(r'/(?:(?!share/)[A-Za-z0-9_.]+/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)', path)
         if m:
             kind = 'video' if m[1] != 'p' else 'post'
             path='/'+('reel' if m[1]=='reels' else m[1])+'/'+m[2]+'/'

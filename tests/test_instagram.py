@@ -35,3 +35,51 @@ class InstagramTests(unittest.TestCase):
         self.assertEqual(classify_error('HTTP 404'),'unavailable')
         self.assertEqual(classify_error('HTTP 401 Unauthorized'),'access')
         self.assertEqual(classify_error('ALLSAVE_PUBLIC_IG:missing_media'),'missing_media')
+
+    def test_reel_links(self):
+        from metadata import inspect_post
+        for link in ('https://www.instagram.com/reel/ABC/','https://instagram.com/some.user/reel/ABC/'):
+            p=detect(link)
+            self.assertEqual(p.kind,'video')
+            self.assertEqual(order(p),('yt_dlp','public_ig'))
+            self.assertEqual(order(p,Options('video','720')),('yt_dlp',))
+            calls=[]
+            def fake(cmd):
+                calls.append(cmd[2])
+                return {'uploader_id':'tester','description':'reel'}
+            self.assertEqual(inspect_post(p,fake)['username'],'tester')
+            self.assertEqual(calls,['yt_dlp'])
+        p=detect('https://www.instagram.com/share/reel/ABC/')
+        self.assertEqual(p.kind,'short')
+        self.assertEqual(order(p),('yt_dlp',))
+    def test_reel_successful_warning(self):
+        import subprocess
+        from unittest.mock import patch
+        from engine import run
+        def fake(*args,**kwargs):
+            kwargs['stderr'].write(b'WARNING: HTTP Error 403 in optional request')
+            return subprocess.CompletedProcess(args[0],0)
+        with patch('engine.subprocess.run',side_effect=fake):
+            self.assertEqual(run(['python','-m','yt_dlp']),0)
+    def test_reel_fallback_and_album_separation(self):
+        calls=[]
+        def fake(cmd):
+            calls.append(cmd[2])
+            if cmd[2]=='yt_dlp': return 1
+            folder=Path(cmd[cmd.index('--directory')+1])
+            (folder/'001.mp4').write_bytes(b'x');return 0
+        root,files=collect(detect('https://instagram.com/reel/ABC'),fake)
+        try:
+            self.assertEqual(calls,['yt_dlp','public_ig'])
+            self.assertEqual(files[0].suffix,'.mp4')
+        finally:shutil.rmtree(root)
+        calls.clear()
+        root,files=collect(detect('https://instagram.com/p/ABC'),fake)
+        try:self.assertEqual(calls,['public_ig'])
+        finally:shutil.rmtree(root)
+    def test_reel_explicit_access_stops(self):
+        calls=[]
+        def fake(cmd):
+            calls.append(cmd[2]);raise EngineFailure('access')
+        with self.assertRaises(DownloadError):collect(detect('https://instagram.com/reel/ABC'),fake)
+        self.assertEqual(calls,['yt_dlp'])

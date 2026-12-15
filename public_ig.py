@@ -136,12 +136,14 @@ def parse_page(html,code):
 
 def read_post(url):
     p=detect(url)
-    if p.platform!='instagram' or p.kind!='post':raise PublicError('unsupported')
+    if p.platform!='instagram' or p.kind not in {'post','video'}:raise PublicError('unsupported')
     with fetch(p.url,'text/html') as r:
         if r.headers.get_content_type()!='text/html':raise PublicError('missing_media')
         raw=r.read(MAX_HTML+1)
     if len(raw)>MAX_HTML:raise PublicError('missing_media')
-    return parse_page(raw.decode('utf-8','replace'),urlsplit(p.url).path.strip('/').split('/')[-1])
+    result=parse_page(raw.decode('utf-8','replace'),urlsplit(p.url).path.strip('/').split('/')[-1])
+    if p.kind=='video' and (result['album'] or len(result['items'])!=1 or result['items'][0]['kind']!='video'):raise PublicError('missing_media')
+    return result
 
 def as_gallery(post):
     result=[]

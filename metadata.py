@@ -115,6 +115,8 @@ def inspect_post(post:Post, runner=fetch_json):
         engines=[(gal,normalize_gallery)]
     if post.platform=='instagram' and post.kind=='post':
         engines=[([sys.executable,'-m','public_ig','--json','--',post.url],normalize_gallery)]
+    if post.platform=='instagram' and post.kind=='video': engines=[(yt,normalize_yt)]
+    if post.platform=='instagram' and post.kind=='short' and '/share/reel/' in post.url: engines=[(yt,normalize_yt)]
     for cmd,normalize in engines:
         data=runner(cmd)
         parsed=normalize(post,data)
