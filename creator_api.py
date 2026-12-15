@@ -1,0 +1,257 @@
+"""Local creator API. Never expose this development server to the internet."""
+import json
+import math
+import shutil
+import subprocess
+import tempfile
+import threading
+from functools import lru_cache
+from pathlib import Path
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.background import BackgroundTask
+
+app = FastAPI(title="AllSave Creator PC test", docs_url=None, redoc_url=None, openapi_url=None)
+PORT = 8766
+MAX_BYTES = 200 * 1024 * 1024
+MAX_SECONDS = 600
+slot = threading.BoundedSemaphore(1)
+ROOT = Path(__file__).resolve().parent
+LANGUAGES = {"auto", "tr", "en", "de", "fr", "es", "it", "ar", "nl", "ru", "pt"}
+STYLES = {"white": "&H00FFFFFF", "yellow": "&H0000DDFF", "mint": "&H00B8FF83"}
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    if request.headers.get("host") not in {f"127.0.0.1:{PORT}", f"localhost:{PORT}", "testserver"}:
+        return JSONResponse({"detail": "Yalnızca yerel test."}, status_code=403)
+    origin = request.headers.get("origin")
+    if origin and origin not in {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}:
+        return JSONResponse({"detail": "İstek kaynağı reddedildi."}, status_code=403)
+    try:
+        length = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        return JSONResponse({"detail": "Geçersiz istek."}, status_code=400)
+    if length > MAX_BYTES + 2 * 1024 * 1024:
+        return JSONResponse({"detail": "Dosya en fazla 200 MB olabilir."}, status_code=413)
+    return await call_next(request)
+
+@app.get("/")
+def home():
+    return FileResponse(ROOT / "static" / "creator.html")
+
+def run(args, cwd, timeout=900):
+    try:
+        return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout).stdout
+    except FileNotFoundError as exc:
+        raise HTTPException(503, "FFmpeg ve FFprobe PATH üzerinde kurulu olmalı.") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(504, "İşlem zaman aşımına uğradı.") from exc
+    except subprocess.CalledProcessError as exc:
+        raise HTTPException(422, "Medya işlenemedi. Dosyayı ve FFmpeg/libass kurulumunu kontrol et.") from exc
+
+def ingest(upload, root):
+    path = root / "source.media"
+    total = 0
+    with path.open("wb") as dest:
+        while True:
+            part = upload.file.read(1024 * 1024)
+            if not part:
+                break
+            total += len(part)
+            if total > MAX_BYTES:
+                raise HTTPException(413, "Dosya en fazla 200 MB olabilir.")
+            dest.write(part)
+    if total == 0:
+        raise HTTPException(400, "Boş dosya.")
+    raw = run(["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
+               "-show_streams", "-show_format", "-of", "json", str(path)], root, 30)
+    info = json.loads(raw)
+    stream = next((s for s in info.get("streams", []) if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")), None)
+    try:
+        duration = float(info.get("format", {}).get("duration", 0))
+    except (TypeError, ValueError):
+        duration = 0
+    if not stream or not math.isfinite(duration) or not 0 < duration <= MAX_SECONDS:
+        raise HTTPException(422, "En fazla 10 dakikalık geçerli bir video seç.")
+    w, h = int(stream["width"]), int(stream["height"])
+    rotation = next((int(x.get("rotation", 0)) for x in stream.get("side_data_list", []) if "rotation" in x), 0)
+    if abs(rotation) % 180 == 90:
+        w, h = h, w
+    if not 1 <= w <= 4096 or not 1 <= h <= 4096:
+        raise HTTPException(422, "Video boyutu desteklenmiyor.")
+    return path, duration, w, h
+
+def ffmpeg(root, path, *args):
+    run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
+         "-i", str(path), *args], root)
+
+@lru_cache(maxsize=1)
+def model():
+    from faster_whisper import WhisperModel
+    return WhisperModel("small", device="cpu", compute_type="int8")
+
+def suggested_position(root, path, duration):
+    """Fixed whole-video position, sampled frontal-face heuristic, not scene tracking."""
+    try:
+        import cv2
+        detector = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        if detector.empty():
+            return 50, 72, False
+        scores = {25: 0, 48: 0, 72: 0}
+        found = False
+        for i in range(5):
+            stamp = duration * (i + .5) / 5
+            run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", str(stamp),
+                 "-protocol_whitelist", "file,pipe", "-i", str(path),
+                 "-frames:v", "1", "-vf", "scale=480:-2", "sample.jpg"], root, 30)
+            frame = cv2.imread(str(root / "sample.jpg"))
+            if frame is None:
+                continue
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            height = gray.shape[0]
+            for x, y, w, h in detector.detectMultiScale(gray, 1.1, 5, minSize=(24, 24)):
+                found = True
+                top, bottom = 100 * y / height, 100 * (y+h) / height
+                for candidate in scores:
+                    scores[candidate] += max(0, min(bottom, candidate+10)-max(top, candidate-10))
+        return 50, min((72, 48, 25), key=lambda p: scores[p]), found
+    except Exception:
+        return 50, 72, False
+
+def split_segments(segments, duration):
+    rows = []
+    for seg in segments:
+        words = getattr(seg, "words", None)
+        if words:
+            chunk = []
+            for word in words:
+                chunk.append(word)
+                if len(chunk) >= 6 or sum(len(w.word) for w in chunk) >= 36:
+                    rows.append({"start": chunk[0].start, "end": chunk[-1].end,
+                                 "text": "".join(w.word for w in chunk).strip()})
+                    chunk = []
+            if chunk:
+                rows.append({"start": chunk[0].start, "end": chunk[-1].end,
+                             "text": "".join(w.word for w in chunk).strip()})
+        else:
+            rows.append({"start": seg.start, "end": seg.end, "text": seg.text.strip()})
+    return [dict(start=max(0, r["start"]), end=min(duration, r["end"]), text=r["text"])
+            for r in rows if r["text"] and min(duration, r["end"]) > max(0, r["start"])]
+
+@app.post("/api/transcribe")
+def transcribe(file: UploadFile = File(...), language: str = Form("auto"), target: str = Form("original")):
+    if language not in LANGUAGES or target not in {"original", "en"}:
+        raise HTTPException(400, "Geçersiz dil.")
+    if not slot.acquire(False):
+        raise HTTPException(429, "Başka işlem sürüyor.")
+    try:
+        with tempfile.TemporaryDirectory(prefix="allsave-creator-") as folder:
+            root = Path(folder)
+            path, duration, _, _ = ingest(file, root)
+            ffmpeg(root, path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "speech.wav")
+            try:
+                segments, info = model().transcribe(str(root / "speech.wav"),
+                    language=None if language == "auto" else language,
+                    task="translate" if target == "en" else "transcribe",
+                    word_timestamps=True, vad_filter=True)
+                rows = split_segments(segments, duration)
+            except Exception as exc:
+                raise HTTPException(503, "Konuşma modeli çalışmadı. İlk kullanımda internet ve model kurulumu gerekir.") from exc
+            x, y, faces = suggested_position(root, path, duration)
+            return {"segments": rows, "language": info.language, "x": x, "y": y, "faces": faces}
+    finally:
+        slot.release()
+
+def ass_time(seconds):
+    cs = max(0, round(seconds * 100))
+    return f"{cs//360000}:{cs//6000%60:02}:{cs//100%60:02}.{cs%100:02}"
+
+def ass_text(text):
+    # Remove ASS override syntax; user input cannot inject tags or dialogue lines.
+    return " ".join(text.replace("\\", "／").replace("{", "｛").replace("}", "｝").split())
+
+def make_ass(raw, duration, w, h, x, y, style, size):
+    if not all(math.isfinite(v) for v in (x, y, size)) or not 5 <= x <= 95 or not 5 <= y <= 95 or not 2 <= size <= 8 or style not in STYLES:
+        raise HTTPException(400, "Geçersiz altyazı ayarı.")
+    try:
+        rows = json.loads(raw)
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 1500:
+            raise ValueError()
+        events = []
+        for row in rows:
+            start, end = float(row["start"]), float(row["end"])
+            text = row["text"]
+            if not isinstance(text, str) or len(text) > 300 or not 0 <= start < end <= duration + .15:
+                raise ValueError()
+            if not text.strip():
+                continue
+            events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(min(end,duration))},Default,,0,0,0,,"
+                          + r"{\an5\pos(" + f"{round(w*x/100)},{round(h*y/100)}" + r")}" + ass_text(text))
+    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise HTTPException(400, "Geçersiz altyazı metni veya zamanlaması.") from exc
+    if not events:
+        raise HTTPException(400, "Altyazı bulunamadı.")
+    fontsize = round(min(w,h)*size/100)
+    return f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {w}
+PlayResY: {h}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,{fontsize},{STYLES[style]},&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{max(1,round(fontsize*.075))},0,5,15,15,0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+""" + "\n".join(events) + "\n"
+
+@app.post("/api/export")
+def export(file: UploadFile = File(...), operation: str = Form(...),
+           segments: str = Form("[]"), x: float = Form(50), y: float = Form(72),
+           style: str = Form("white"), size: float = Form(5),
+           audio_format: str = Form("mp3"), start: float = Form(0), end: float = Form(0)):
+    if not slot.acquire(False):
+        raise HTTPException(429, "Başka işlem sürüyor.")
+    root = Path(tempfile.mkdtemp(prefix="allsave-creator-"))
+    keep = False
+    try:
+        path, duration, w, h = ingest(file, root)
+        if operation == "subtitle":
+            (root / "captions.ass").write_text(make_ass(segments, duration, w, h, x, y, style, size), encoding="utf-8")
+            name, mime = "allsave-subtitles.mp4", "video/mp4"
+            ffmpeg(root, path, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "ass=captions.ass,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                   "-c:v", "libx264", "-crf", "18", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", name)
+        elif operation == "audio":
+            options = {"mp3": ("audio/mpeg", ["-c:a", "libmp3lame", "-q:a", "2"]),
+                       "m4a": ("audio/mp4", ["-c:a", "aac", "-b:a", "192k"]),
+                       "wav": ("audio/wav", ["-c:a", "pcm_s16le"])}
+            if audio_format not in options:
+                raise HTTPException(400, "Geçersiz ses formatı.")
+            mime, args = options[audio_format]
+            name = "allsave-audio." + audio_format
+            ffmpeg(root, path, "-map", "0:a:0", "-vn", *args, name)
+        elif operation == "cover":
+            if not math.isfinite(start) or not 0 <= start < duration:
+                raise HTTPException(400, "Geçersiz kare zamanı.")
+            name, mime = "allsave-cover.jpg", "image/jpeg"
+            ffmpeg(root, path, "-ss", str(start), "-frames:v", "1", "-q:v", "2", name)
+        elif operation == "trim":
+            if not 0 <= start < end <= duration + .1:
+                raise HTTPException(400, "Geçersiz başlangıç/bitiş.")
+            name, mime = "allsave-trim.mp4", "video/mp4"
+            ffmpeg(root, path, "-ss", str(start), "-t", str(end-start), "-map", "0:v:0", "-map", "0:a:0?",
+                   "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                   "-c:a", "aac", "-movflags", "+faststart", name)
+        else:
+            raise HTTPException(400, "Bilinmeyen işlem.")
+        output = root / name
+        if not output.is_file() or not output.stat().st_size:
+            raise HTTPException(422, "Çıktı oluşturulamadı.")
+        keep = True
+        return FileResponse(output, filename=name, media_type=mime, headers={"Cache-Control": "no-store"},
+                            background=BackgroundTask(shutil.rmtree, root, ignore_errors=True))
+    finally:
+        if not keep:
+            shutil.rmtree(root, ignore_errors=True)
+        slot.release()
