@@ -16,7 +16,7 @@
 </main><script>
 'use strict';
 const $=id=>document.getElementById(id), video=$('video'), stage=$('stage'), overlay=$('overlay');
-let file=null, url=null, segments=[], suggestion=null, busy=false, drag=null, autoMode=false, manualPosition=false;
+let file=null, sourceToken=null, url=null, segments=[], suggestion=null, busy=false, drag=null, autoMode=false, manualPosition=false;
 function message(s){$('notice').textContent=s}
 let jobId=null,jobStart=0,pollTimer=null,phase={stage:'',percent:null,eta:null},transfer=false;
 function timeLabel(seconds){const n=Math.max(0,Math.floor(seconds));return n>=60?Math.floor(n/60)+' dk '+n%60+' sn':n+' sn'}
@@ -24,13 +24,25 @@ function drawProgress(){if(!jobId)return;$('progressStage').textContent=phase.st
 function setPhase(stage,percent=null,eta=null){phase={stage,percent,eta};drawProgress()}
 async function pollProgress(id){if(jobId!==id)return;try{const r=await fetch('/api/progress/'+id,{cache:'no-store'});if(r.ok){const p=await r.json();if(jobId===id&&!transfer)setPhase(p.stage,p.percent,p.eta)}}catch{}finally{if(jobId===id){drawProgress();pollTimer=setTimeout(()=>pollProgress(id),500)}}}
 function beginProgress(label){jobId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');jobStart=Date.now();transfer=false;$('progressPanel').hidden=false;setPhase(label);pollProgress(jobId)}
-function endProgress(ok){const elapsed=(Date.now()-jobStart)/1000;clearTimeout(pollTimer);if(ok){setPhase('Tamamlandı',100,0);$('progressEta').textContent='İşlem tamamlandı'}else{setPhase('İşlem başarısız');$('progressEta').textContent='Hata ayrıntısına bak'}$('progressDetails').textContent='Toplam: '+timeLabel(elapsed);jobId=null;transfer=false}
-function request(path,body,json=false){return new Promise((resolve,reject)=>{const xhr=new XMLHttpRequest();xhr.open('POST','/api/'+path);xhr.responseType='blob';xhr.setRequestHeader('X-AllSave-Job',jobId);if(json)xhr.setRequestHeader('Content-Type','application/json');let upStart=Date.now(),downStart=null;
-xhr.upload.onprogress=e=>{transfer=true;setPhase('Dosya işleme motoruna aktarılıyor',e.lengthComputable?100*e.loaded/e.total:null,e.lengthComputable&&e.loaded>0?(Date.now()-upStart)/1000*(e.total-e.loaded)/e.loaded:null)};
-xhr.upload.onload=()=>{transfer=false;setPhase('Sunucu işlemi başlatılıyor')};
-xhr.onprogress=e=>{transfer=true;if(downStart===null)downStart=Date.now();setPhase('Sonuç aktarılıyor',e.lengthComputable?100*e.loaded/e.total:null,e.lengthComputable&&e.loaded>0?(Date.now()-downStart)/1000*(e.total-e.loaded)/e.loaded:null)};
-xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300){resolve(xhr.response)}else{xhr.response.text().then(t=>{let detail;try{detail=JSON.parse(t).detail}catch{}reject(Error(typeof detail==='string'?detail:'İşlem başarısız ('+xhr.status+').'))},()=>reject(Error('İşlem başarısız.')))}};
-xhr.onerror=()=>reject(Error('Yerel sunucu bağlantısı kesildi.'));xhr.onabort=()=>reject(Error('İşlem iptal edildi.'));xhr.send(json?JSON.stringify(body):body)})}
+function endProgress(ok){const elapsed=(Date.now()-jobStart)/1000;clearTimeout(pollTimer);if(ok){setPhase('Tamamlandı',100,0);$('progressEta').textContent='İşlem tamamlandı'}else{setPhase('İşlem başarısız',0);$('progressEta').textContent='Hata ayrıntısına bak'}$('progressDetails').textContent='Toplam: '+timeLabel(elapsed);jobId=null;transfer=false}
+async function request(path,body,json=false){
+    const headers={'X-AllSave-Job':jobId};
+    if(json)headers['Content-Type']='application/json';
+    setPhase(json?'Bağlantı hazırlanıyor':'İşleme motoruna aktarılıyor');
+    const r=await fetch('/api/'+path,{method:'POST',headers,body:json?JSON.stringify(body):body,cache:'no-store'});
+    if(!r.ok){let detail;try{detail=(await r.json()).detail}catch{}throw Error(typeof detail==='string'?detail:'İşlem başarısız ('+r.status+').')}
+    if(json)return r.json();
+    const total=Number(r.headers.get('Content-Length')), reader=r.body?.getReader();
+    if(!reader)return r.blob();
+    transfer=true;
+    const chunks=[];let received=0;const started=Date.now();
+    for(;;){const {done,value}=await reader.read();if(done)break;chunks.push(value);received+=value.byteLength;setPhase('Sonuç aktarılıyor',total>0?100*received/total:null,total>0&&received>0?(Date.now()-started)/1000*Math.max(0,total-received)/received:null)}
+    if(total>0&&received!==total)throw Error('Dosya aktarımı eksik kaldı.');
+    return new Blob(chunks,{type:r.headers.get('Content-Type')||'application/octet-stream'});
+}
+function releaseSource(token){if(token)fetch('/api/editor-source/'+token,{method:'DELETE',keepalive:true}).catch(()=>{})}
+function resetEditor(label){segments=[];suggestion=null;$('detected').textContent='';$('cues').replaceChildren();$('sourceName').textContent=label;$('tools').hidden=false;position(50,72);manualPosition=false;controls()}
+function clearVideo(){video.pause();video.removeAttribute('src');video.load();if(url)URL.revokeObjectURL(url);url=null;}
 
 function mode(m){$('welcome').hidden=!!m;$('standardPage').hidden=m!=='standard';$('studio').hidden=m!=='creator';$('switch').hidden=!m;if(m!=='creator')video.pause();else resize()}
 $('standard').onclick=()=>mode('standard');$('creator').onclick=()=>mode('creator');$('switch').onclick=()=>{if(!busy)mode(null)};
@@ -38,12 +50,12 @@ function controls(){for(const id of ['switch','file','link','importLink','genera
 function resize(){if(!video.videoWidth)return;const avail=stage.parentElement.clientWidth-36;const w=Math.max(1,Math.min(avail,440,560*video.videoWidth/video.videoHeight));stage.style.width=w+'px';stage.style.height=w*video.videoHeight/video.videoWidth+'px';paint()}
 function paint(){overlay.style.left=$('x').value+'%';overlay.style.top=$('y').value+'%';overlay.style.fontSize=Math.min(stage.clientWidth,stage.clientHeight)*Number($('size').value)/100+'px';overlay.style.color={white:'#fff',yellow:'#ffdd00',mint:'#83ffb8'}[$('style').value];overlay.setAttribute('aria-valuenow',$('y').value);const row=segments.find(r=>video.currentTime>=r.start&&video.currentTime<r.end);overlay.textContent=row?.text||(!segments.length?'Altyazı burada':'');overlay.hidden=segments.length>0&&!row;}
 function position(x,y,automatic=false){$('x').value=Math.max(5,Math.min(95,x));$('y').value=Math.max(5,Math.min(95,y));autoMode=automatic;manualPosition=!automatic;$('positionState').textContent=automatic?(suggestion?.faces?'Akıllı konum · yüz örnekleri':'Otomatik öneri · varsayılan güvenli bölge'):'Manuel konum';paint()}
-function loadSource(chosen,label){if(chosen.size>200*1024*1024){message('Dosya en fazla 200 MB olabilir.');return false}file=chosen;segments=[];suggestion=null;$('detected').textContent='';$('cues').replaceChildren();$('sourceName').textContent=label;video.pause();if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);video.src=url;$('tools').hidden=false;position(50,72);manualPosition=false;controls();return true}
+function loadSource(chosen,label){if(chosen.size>200*1024*1024){message('Dosya en fazla 200 MB olabilir.');return false}clearVideo();releaseSource(sourceToken);sourceToken=null;file=chosen;url=URL.createObjectURL(file);video.src=url;resetEditor(label);return true}
 $('file').onchange=()=>{if(busy)return;const chosen=$('file').files[0];if(!chosen)return;if(loadSource(chosen,'Dosya: '+chosen.name))message('Video hazır.');else $('file').value=''};
-$('importLink').onclick=async()=>{if(busy)return;const link=$('link').value.trim();if(!link){message('Önce bir video bağlantısı gir.');return}busy=true;controls();message('');beginProgress('Video bağlantıdan alınıyor');let ok=false;try{const blob=await request('import-link',{url:link,authorized:true},true);if(!blob.size||blob.size>200*1024*1024)throw Error('Geçersiz video boyutu.');if(loadSource(new File([blob],'allsave-video.mp4',{type:'video/mp4'}),'Kaynak: sosyal medya bağlantısı')){$('file').value='';message('Video hazır. Altyazı, ses, kırpma ve kapak araçlarını kullanabilirsin.');ok=true}}catch(e){message(e.message||'Video alınamadı.')}finally{endProgress(ok);busy=false;controls()}};
+$('importLink').onclick=async()=>{if(busy)return;const link=$('link').value.trim();if(!link){message('Önce bir video bağlantısı gir.');return}busy=true;controls();message('');beginProgress('Video bağlantıdan alınıyor');let ok=false;try{const result=await request('import-link',{url:link,authorized:true},true);if(!/^[A-Za-z0-9_-]{32}$/.test(result.source_token)||result.preview_url!=='/api/editor-source/'+result.source_token)throw Error('Geçersiz düzenleme oturumu.');clearVideo();releaseSource(sourceToken);file=null;sourceToken=result.source_token;video.src=result.preview_url;resetEditor('Kaynak: sosyal medya bağlantısı');$('file').value='';message('Video düzenlemeye hazır. Dışa aktarmadıkça bilgisayarına indirme başlatılmaz.');ok=true}catch(e){message(e.message||'Video alınamadı.')}finally{endProgress(ok);busy=false;controls()}};
 $('link').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('importLink').click()}};
-video.onloadedmetadata=()=>{if(!Number.isFinite(video.duration)||video.duration>600){message('En fazla 10 dakikalık video seç.');$('tools').hidden=true;return}$('seek').max=video.duration;$('end').value=video.duration.toFixed(2);resize()};
-video.onerror=()=>message('Tarayıcı bu videoyu ön izleyemiyor. MP4/H.264 deneyebilirsin.');
+video.onloadedmetadata=()=>{if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>600){message('En fazla 10 dakikalık video seç.');$('tools').hidden=true;return}$('seek').max=video.duration;$('end').value=video.duration.toFixed(2);resize()};
+video.onerror=()=>{if(video.getAttribute('src'))message(sourceToken?'Video ön izlemesi açılamadı. Oturum bitmiş olabilir; linki tekrar aç.':'Tarayıcı bu videoyu ön izleyemiyor. MP4/H.264 deneyebilirsin.');};
 video.ontimeupdate=()=>{$('seek').value=video.currentTime;$('clock').textContent=video.currentTime.toFixed(1)+' / '+(video.duration||0).toFixed(1)+' sn';paint()};
 $('seek').oninput=()=>{video.currentTime=Number($('seek').value);paint()};$('play').onclick=()=>video.paused?video.play().catch(()=>message('Video oynatılamadı.')):video.pause();
 window.addEventListener('resize',resize);
@@ -53,8 +65,8 @@ overlay.onpointerdown=e=>{if(busy)return;video.pause();drag=e.pointerId;overlay.
 overlay.onpointermove=e=>{if(drag!==e.pointerId)return;const rect=stage.getBoundingClientRect();position(100*(e.clientX-rect.left)/rect.width,100*(e.clientY-rect.top)/rect.height)};
 overlay.onpointerup=overlay.onpointercancel=()=>{drag=null};
 overlay.onkeydown=e=>{if(busy)return;const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(delta){e.preventDefault();position(Number($('x').value)+delta[0],Number($('y').value)+delta[1])}};
-function form(fields){const f=new FormData();f.append('file',file);for(const [k,v] of Object.entries(fields))f.append(k,String(v));return f}
-async function task(label,fn){if(busy||!file)return;busy=true;controls();message('');beginProgress(label);let ok=false;try{await fn();ok=true}catch(e){message(e.message||'İşlem başarısız.')}finally{endProgress(ok);busy=false;controls()}}
+function form(fields){const f=new FormData();if(sourceToken)f.append('source_token',sourceToken);else if(file)f.append('file',file);for(const [k,v] of Object.entries(fields))f.append(k,String(v));return f}
+async function task(label,fn){if(busy||(!file&&!sourceToken))return;busy=true;controls();message('');beginProgress(label);let ok=false;try{await fn();ok=true}catch(e){message(e.message||'İşlem başarısız.')}finally{endProgress(ok);busy=false;controls()}}
 async function call(path,fields){const blob=await request(path,form(fields));return new Response(blob)}
 function cueList(){$('cues').replaceChildren();segments.forEach((r,i)=>{const row=document.createElement('div');row.className='cue';const button=document.createElement('button');button.textContent=r.start.toFixed(1)+' sn';button.onclick=()=>{video.pause();video.currentTime=r.start+.01;paint()};const text=document.createElement('textarea');text.maxLength=300;text.value=r.text;text.setAttribute('aria-label','Altyazı '+(i+1));text.oninput=()=>{r.text=text.value;paint()};row.append(button,text);$('cues').append(row)});controls()}
 $('target').onchange=()=>{if($('target').value==='tr'&&!['auto','en','tr'].includes($('language').value))$('language').value='auto'};
