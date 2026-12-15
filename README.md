@@ -113,4 +113,5 @@ python -m unittest discover -s tests -v
 Kaynaklar: https://github.com/yt-dlp/yt-dlp ve https://github.com/mikf/gallery-dl
 
 ## iOS öncelikli geliştirme
+Mobil kapsam: Instagram, TikTok, X / Twitter ve Facebook. YouTube iOS sürümünden çıkarıldı; mevcut yerel web prototipi değişmedi. Gelecekteki mobil API de aynı platform listesini doğrulamalı.
 İlk yerel iOS prototipi ve Windows başlatma adımları: [mobile/README.md](mobile/README.md). Web sürümü korunur; sosyal medya indirme yetkileri, gerçek cihaz ve App Store testleri tamamlanmadan yayın yapılmaz.

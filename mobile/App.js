@@ -10,9 +10,8 @@ const hosts={
   'tiktok.com':'TikTok','www.tiktok.com':'TikTok','m.tiktok.com':'TikTok','vm.tiktok.com':'TikTok','vt.tiktok.com':'TikTok',
   'x.com':'X / Twitter','www.x.com':'X / Twitter','twitter.com':'X / Twitter','www.twitter.com':'X / Twitter','mobile.twitter.com':'X / Twitter',
   'facebook.com':'Facebook','www.facebook.com':'Facebook','m.facebook.com':'Facebook','fb.watch':'Facebook',
-  'youtube.com':'YouTube','www.youtube.com':'YouTube','m.youtube.com':'YouTube','youtu.be':'YouTube',
 };
-const credits={'Instagram':'instagram','TikTok':'tiktok','X / Twitter':'twitter','Facebook':'facebook','YouTube':'youtube'};
+const credits={'Instagram':'instagram','TikTok':'tiktok','X / Twitter':'twitter','Facebook':'facebook'};
 function detect(raw){
   const value=raw.trim();
   if(!value||value.length>2048||/[\s\\]/.test(value))return null;
@@ -31,9 +30,6 @@ function detect(raw){
     }else if(platform==='X / Twitter'){
       const m=path.match(/^\/([A-Za-z0-9_]+)\/status\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/);
       if(m&&m[1]!=='i')username=m[1];else if(!/^\/i\/(?:web\/)?status\/\d+\/?$/.test(path))return null;
-    }else if(platform==='YouTube'){
-      const id=u.hostname==='youtu.be'?path.slice(1).replace(/\/$/,''):path==='/watch'?u.searchParams.get('v'):path.match(/^\/(?:shorts|live|embed)\/([\w-]+)\/?$/)?.[1];
-      if(!id||!/^[A-Za-z0-9_-]{11}$/.test(id))return null;
     }else if(platform==='Facebook'){
       if(!(u.hostname==='fb.watch'&&/^\/[\w-]+\/?$/.test(path))&&!/^\/(?:reels?\/\d+|share\/(?:(?:r|v|p)\/)?[\w-]+|(?:[\w.-]+\/)?(?:videos|posts)\/[\w-]+)\/?$/.test(path)&&!(path.replace(/\/$/,'')==='/watch'&&/^\d+$/.test(u.searchParams.get('v')||'')))return null;
     }
