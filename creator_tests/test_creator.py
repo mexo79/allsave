@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -25,6 +26,34 @@ class CreatorTests(unittest.TestCase):
     def test_host_rejected(self):
         client=TestClient(app)
         self.assertEqual(client.get("/",headers={"host":"external.example"}).status_code,403)
+
+    def test_link_platform_allowlist(self):
+        client=TestClient(app)
+        with patch("creator_api.collect") as collect:
+            for url in ["https://youtu.be/abcdefghijk", "https://example.com/video", "https://www.tiktok.com/@user/photo/123"]:
+                response=client.post("/api/import-link",json={"url":url,"authorized":True})
+                self.assertEqual(response.status_code,400)
+            response=client.post("/api/import-link",json={"url":"https://www.instagram.com/reel/abc/","authorized":False})
+            self.assertEqual(response.status_code,400)
+            collect.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg not installed")
+    def test_import_link_synthetic_video(self):
+        root=Path(tempfile.mkdtemp())
+        try:
+            path=root/"clip.mp4"
+            subprocess.run(["ffmpeg","-v","error","-y","-f","lavfi","-i","color=c=blue:s=180x320:r=24:d=2",
+                            "-c:v","libx264","-pix_fmt","yuv420p",str(path)],check=True)
+            with patch("creator_api.collect",return_value=(root,[path])) as collect:
+                response=TestClient(app).post("/api/import-link",json={"url":"https://www.instagram.com/reel/abc/","authorized":True})
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.headers["content-type"],"video/mp4")
+                self.assertGreater(len(response.content),100)
+                self.assertEqual(collect.call_args.args[0].platform,"instagram")
+                self.assertEqual(collect.call_args.kwargs["options"].mode,"video")
+            self.assertFalse(root.exists())
+        finally:
+            shutil.rmtree(root,ignore_errors=True)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg not installed")
     def test_export_synthetic_video(self):
