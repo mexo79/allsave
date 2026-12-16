@@ -20,13 +20,13 @@ function setup(fetch){
     return {ctx,$,timeouts,intervals,writes:()=>writes,paused:()=>paused,run:code=>vm.runInContext(code,ctx)};
 }
 test('polling is spaced out and clock is separate; unchanged progress does not rewrite text',async()=>{
-    const x=setup(async()=>({ok:true,json:async()=>({stage:'Konuşma analizi',percent:30,eta:6})}));
+    const x=setup(async()=>({ok:true,json:async()=>({stage:'Video hazırlanıyor',percent:30,eta:6})}));
     x.run("beginProgress('Başlıyor')");
     assert(x.paused());assert.equal([...x.timeouts.values()][0].ms,750);assert.equal([...x.intervals.values()][0].ms,1000);
     const timer=[...x.timeouts.values()][0];x.timeouts.clear();await timer.f();
     assert.equal(x.$('progressPercent').textContent,'30%');assert.equal(x.$('progressFill').style.transform,'scaleX(0.3)');
     assert.equal([...x.timeouts.values()][0].ms,1500);
-    const writes=x.writes();x.run("setPhase('Konuşma analizi',30,6)");assert.equal(x.writes(),writes);
+    const writes=x.writes();x.run("setPhase('Video hazırlanıyor',30,6)");assert.equal(x.writes(),writes);
     x.run('endProgress(true)');assert.equal(x.timeouts.size,0);assert.equal(x.intervals.size,0);assert.equal(x.$('progressPercent').textContent,'100%');
 });
 test('transfer cancels polling and ignores late responses',async()=>{
