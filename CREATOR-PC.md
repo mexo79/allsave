@@ -26,3 +26,17 @@ X video import opts into the standard public gallery-dl extractor, with yt-dlp f
 
 ## Transcript-first translation and capitalization
 The first action detects language and produces original captions; a second, text-only job translates them to the chosen target. Changing target/engine reuses the stored transcript without FFmpeg/Whisper, and edited original captions are used instead when available. If translation fails, original captions remain in the editor. Incomplete adjacent sentence fragments are joined within bounded timing, repeated translations within a job are cached, and the relevant original text is shown on translated cues. A conventional place-name glossary (e.g. Palestine → Filistin, Gaza → Gazze) takes precedence over automatic name preservation; explicit user-protected names take precedence over this glossary. Terms are never inserted when absent from the source. Optional speech hints improve recognition bias only when supplied. Local Ollama keeps its model loaded for five minutes between batches instead of unloading between each request. Case selection (normal, lower, upper) applies locale-aware conversion to preview, SRT, and MP4, keeping editable text intact. New language-pair model downloads may occur on first use. Real translation accuracy and speed still need real-video benchmarks.
+
+
+## Optional high-quality cloud translation (text only)
+The PC prototype has a third translation engine: **Yüksek kalite · Bulut AI (OpenAI)**. It uses the server-side OpenAI Responses API with structured output and the default model `gpt-5.4-mini`. Only the transcript and neighboring text context go to the configured external service; no video, audio, media URLs, file paths or timestamps are sent by the translation provider. A user opt-in checkbox is required for each new source. The original Whisper transcript, editing, casing, and exports stay local. Failed or invalid cloud responses do not silently fall back to Argos. Requests are limited to 40,000 transcript characters per job and are not automatically retried.
+
+No API usage occurs without a configured key and explicit cloud consent. ChatGPT Plus does not include general API billing. Obtain an API key through https://platform.openai.com/api-keys and review the current usage pricing and data policies before testing. Do not send or commit the key. In the VS Code PowerShell terminal after stopping the server:
+
+```powershell
+git pull
+$env:ALLSAVE_OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host -AsSecureString "OpenAI API anahtari")).Password
+.\start-creator.bat
+```
+
+The optional `ALLSAVE_OPENAI_MODEL` environment variable selects a compatible text model. If the key is not configured the cloud option is disabled; standard offline and optional local Ollama modes remain available. API credentials are never returned to the browser. To remove the key from the terminal environment, use `Remove-Item Env:ALLSAVE_OPENAI_API_KEY`. Setup and model reference: https://developers.openai.com/api/docs/quickstart and https://developers.openai.com/api/docs/models/gpt-5.4-mini . Live cloud accuracy, latency, tokens and price have not been benchmarked; tests mock provider calls. Public hosting still needs authentication, user quotas, spend limits, consent and data-handling controls.
