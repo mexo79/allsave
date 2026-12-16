@@ -18,6 +18,7 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from platforms import detect
 from prepared import PreparedStore
+from main import download_router
 from engine import collect, Options, DownloadError, EngineFailure, classify_error, TIMEOUT_SECONDS, run as run_engine
 
 app = FastAPI(title="AllSave Creator PC test", docs_url=None, redoc_url=None, openapi_url=None)
@@ -94,7 +95,9 @@ async def local_only(request: Request, call_next):
     if request.headers.get("host") not in {f"127.0.0.1:{PORT}", f"localhost:{PORT}", "testserver"}:
         return JSONResponse({"detail": "Yalnızca yerel test."}, status_code=403)
     origin = request.headers.get("origin")
-    if origin and origin not in {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}:
+    attachment_read = request.method in {"GET", "HEAD"} and re.fullmatch(
+        r"/api/prepared/[A-Za-z0-9_-]{32}/[1-9][0-9]*", request.url.path)
+    if origin and origin not in {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"} and not (origin == "null" and attachment_read):
         return JSONResponse({"detail": "İstek kaynağı reddedildi."}, status_code=403)
     try:
         length = int(request.headers.get("content-length", "0"))
@@ -131,6 +134,12 @@ async def local_only(request: Request, call_next):
 @app.get("/")
 def home():
     return FileResponse(ROOT / "static" / "creator.html")
+
+@app.get("/standard")
+def standard_home():
+    return FileResponse(ROOT / "static" / "index.html")
+
+app.include_router(download_router)
 
 def run(args, cwd, timeout=900):
     try:
@@ -258,10 +267,14 @@ def creator_post(url):
 
 def creator_runner(args):
     args = list(args)
+    if args[2] == "gallery_dl":
+        # Use the same public X media extractor as the standard downloader.
+        report("Alternatif medya motoru ile video alınıyor")
+        return run_engine(args)
     if args[2] == "yt_dlp":
         # Do not enable generic or other-platform extractors through redirects.
         args[3:3] = ["--use-extractors", "(?i)^(instagram|tiktok|twitter|facebook)(:.*)?$",
-                     "--match-filter", "live_status != is_live & live_status != is_upcoming & duration <=? 600"]
+                     "--match-filter", "live_status !=? is_live & live_status !=? is_upcoming & duration <=? 600"]
         if "--max-filesize" in args:
             args[args.index("--max-filesize")+1] = str(MAX_BYTES)
     elif args[2] == "public_ig":
@@ -294,6 +307,7 @@ def creator_runner(args):
     status, diagnostic = execute_reporting(args, ROOT, TIMEOUT_SECONDS, on_line)
     if status:
         reason = classify_error(diagnostic)
+        logger.warning("Creator yt-dlp failed: exit=%s, category=%s", status, reason)
         if reason != "unknown":
             raise EngineFailure(reason)
     return status
@@ -310,8 +324,9 @@ def import_link(body: ImportLink):
     keep = False
     try:
         try:
-            root, files = collect(post, runner=creator_runner, options=Options("video", "best"))
+            root, files = collect(post, runner=creator_runner, options=Options("video", "best"), video_fallback=True)
         except DownloadError as exc:
+            logger.warning("Creator link import failed for %s: %s", post.platform, exc)
             raise HTTPException(422, str(exc)) from exc
         if len(files) != 1:
             raise HTTPException(422, "Tek video içeren bir gönderi seç veya videoyu dosya olarak yükle.")
@@ -757,3 +772,4 @@ def export(file: UploadFile | None = File(None), operation: str = Form(...),
         if not keep:
             shutil.rmtree(root, ignore_errors=True)
         slot.release()
+
