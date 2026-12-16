@@ -85,7 +85,9 @@ class CreatorTests(unittest.TestCase):
             self.assertEqual(response.status_code,200)
             data=response.json()
             self.assertEqual(data["subtitle_language"],"tr")
-            self.assertEqual(data["segments"],[{"start":1.0,"end":3.0,"text":"Günaydın."}])
+            self.assertEqual(data["segments"],[{"start":1.0,"end":3.0,"text":"Günaydın.","source_text":"Good morning."}])
+            self.assertEqual(data["transcript"][0]["text"],"Good morning.")
+            self.assertEqual(data["transcript_language"],"en")
 
     def test_auto_speech_language(self):
         seg=SimpleNamespace(start=1.0,end=3.0,text="Hello.")
@@ -218,3 +220,4 @@ class CreatorTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
