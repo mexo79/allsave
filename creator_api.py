@@ -51,7 +51,7 @@ def report(stage, percent=None, eta=None):
             updated=time.monotonic())
 
 @app.get("/api/progress/{key}")
-def progress_status(key: str):
+async def progress_status(key: str):
     with progress_lock:
         state = progress_records.get(key)
         if state is None:
