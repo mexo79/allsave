@@ -93,7 +93,6 @@ function Home(){
       <Text style={s.section}>Üretici araçları</Text>
       <Text style={s.muted}>Geliştirme planı · Henüz kullanıma açık değil</Text>
       {[
-        ['CC','Otomatik altyazı','Dil seçimi, metin düzenleme, akıllı konum ve altyazılı MP4.'],
         ['♫','Sadece ses','MP3, M4A ve WAV olarak dışa aktarma.'],
         ['✂','Video ve ses kırpma','İhtiyacın olan bölümü seç ve dışa aktar.'],
         ['▧','Kapak fotoğrafı','Gönderinin kapak görselini kaydet.'],
