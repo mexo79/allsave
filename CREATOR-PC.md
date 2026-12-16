@@ -40,3 +40,20 @@ $env:ALLSAVE_OPENAI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host
 ```
 
 The optional `ALLSAVE_OPENAI_MODEL` environment variable selects a compatible text model. If the key is not configured the cloud option is disabled; standard offline and optional local Ollama modes remain available. API credentials are never returned to the browser. To remove the key from the terminal environment, use `Remove-Item Env:ALLSAVE_OPENAI_API_KEY`. Setup and model reference: https://developers.openai.com/api/docs/quickstart and https://developers.openai.com/api/docs/models/gpt-5.4-mini . Live cloud accuracy, latency, tokens and price have not been benchmarked; tests mock provider calls. Public hosting still needs authentication, user quotas, spend limits, consent and data-handling controls.
+
+## Default self-hosted translation: Hy-MT3 (no paid API)
+This section supersedes the earlier classic/default-engine recommendations. AllSave's creator UI now defaults to a private server-side translation worker using Tencent Hy-MT3 (Apache-2.0; Turkish and English supported). The ASR stage remains Whisper; the worker receives only the transcript, its neighboring context and glossary. The browser/mobile client does not need Ollama, models or any other runtime. AllSave calls Ollama on the same host at `127.0.0.1:11434`, with redirects and HTTP proxies disabled; no paid inference API and no automatic fallback to cloud/Argos. Model downloads and social-link fetching still require internet. The host pays for electricity, hardware and hosting.
+
+### Windows server/PC (one-time)
+1. Stop the running AllSave server, then run `git pull`.
+2. Install Ollama from https://ollama.com/download/windows, launch it, and open a fresh VS Code PowerShell terminal.
+3. Download the preferred model(s) using one of these commands:
+   - `ollama pull hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M` (quality; approximately 5.15 GB weights)
+   - `ollama pull hf.co/tencent/Hy-MT3-1.8B-GGUF:Q4_K_M` (fast; approximately 1.35 GB weights)
+   - Or run `powershell -ExecutionPolicy Bypass -File .\setup-local-translation.ps1 -Profile both` to install both models.
+4. Run `.\start-creator.bat`, hard-refresh the page, select creator mode, Turkish subtitle language, and Hy-MT3. Select 7B or 1.8B based on the installed models; refresh the engine status after model installation. An existing transcript can be retranslated without repeating Whisper.
+
+The two profiles are fixed, locally downloaded GGUF models, not cloud models. Runtime defaults to CPU with up to six threads; `ALLSAVE_TRANSLATION_THREADS` overrides this. Set `ALLSAVE_TRANSLATION_GPU=1` only if the host has supported GPU acceleration. The cached Whisper model is released before Hy-MT3 runs, and Hy-MT3 remains loaded between translation batches then unloads after each job; set `ALLSAVE_TRANSLATION_KEEP_WARM=1` on a suitably provisioned dedicated server. The progress display estimates remaining time from completed batches, not fabricated percentages during model loading. Original captions remain on failure. No rate or quality guarantee: real tests on the 5700X/16 GB machine are required; 7B may be slow on CPU and 1.8B is the lower-memory alternative.
+
+### Later server deployment
+Run Ollama plus the AllSave backend on a single private server host, download the chosen model there once, and keep the inference port bound to loopback. Users call only AllSave's application API. Keep the current development endpoint on localhost; don't port-forward either development port. Public deployment still needs secure authentication, TLS, upload limits/quotas, job scheduling, storage cleanup and server capacity planning. The previous paid cloud option remains explicit opt-in only and is never selected automatically. Model cards: https://huggingface.co/tencent/Hy-MT3-7B-GGUF and https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF .
