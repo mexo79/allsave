@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from platforms import detect
 from prepared import PreparedStore
 from main import download_router
+from cloud_translation import cloud_configured, cloud_model, openai_batch, CloudTranslationError
 from engine import collect, Options, DownloadError, EngineFailure, classify_error, TIMEOUT_SECONDS, run as run_engine
 
 app = FastAPI(title="AllSave Creator PC test", docs_url=None, redoc_url=None, openapi_url=None)
@@ -631,21 +632,29 @@ def contextual_batch(payload):
         raise ValueError("Translation response truncated")
     return json.loads(result["message"]["content"])["cues"]
 
-def contextual_rows(segments, duration, source, target, manual=()):
+def contextual_rows(segments,duration,source,target,manual=(),batch_translate=None,batch_size=8,context_size=2,max_chars=6000,stage="Bağlamlı altyazı çevirisi"):
     import textwrap
     valid=[s for s in join_sentence_fragments(segments) if s.text.strip() and min(duration,s.end)>max(0,s.start)]
     rows=[]
-    for offset in range(0,len(valid),8):
-        report("Bağlamlı altyazı çevirisi",100*offset/max(1,len(valid)))
-        batch=valid[offset:offset+8]
+    batch_translate=batch_translate or contextual_batch
+    offset=0
+    while offset<len(valid):
+        report(stage,100*offset/max(1,len(valid)))
+        stop=offset
+        chars=0
+        while stop<len(valid) and stop-offset<batch_size:
+            size=len(valid[stop].text)
+            if stop>offset and chars+size>max_chars:break
+            chars+=size;stop+=1
+        batch=valid[offset:stop]
         preferred=preferred_terms(source,target)
         required={str(offset+i):[{"source":s.text[a:b],"target":r} for a,b,r in replacement_spans(s.text,manual,False,preferred)]
                   for i,s in enumerate(batch)}
         payload={"source_language":source,"target_language":target,"glossary":list(manual),"required_terms_by_cue":required,
-                 "previous_context":[s.text for s in valid[max(0,offset-2):offset]],
-                 "next_context":[s.text for s in valid[offset+8:offset+10]],
+                 "previous_context":[s.text for s in valid[max(0,offset-context_size):offset]],
+                 "next_context":[s.text for s in valid[stop:stop+context_size]],
                  "cues":[{"id":offset+i,"text":s.text.strip()} for i,s in enumerate(batch)]}
-        translated=contextual_batch(payload)
+        translated=batch_translate(payload)
         if not isinstance(translated,list) or [r.get("id") for r in translated] != [r["id"] for r in payload["cues"]]:
             raise ValueError("Translation IDs do not match")
         for i,(s,row) in enumerate(zip(batch,translated)):
@@ -671,7 +680,20 @@ def contextual_rows(segments, duration, source, target, manual=()):
                 cursor+=len(chunk)
                 t1=end if i==len(chunks)-1 else start+(end-start)*cursor/total
                 rows.append({"start":t0,"end":t1,"text":chunk,"source_text":s.text.strip()})
+        offset=stop
     return rows
+
+
+def cloud_rows(segments,duration,source,target,manual=()):
+    # Longer windows help pronouns, slang and named entities; each result still
+    # maps to its source cue. Only text goes to the selected external provider.
+    return contextual_rows(segments,duration,source,target,manual,
+                           batch_translate=openai_batch,batch_size=48,context_size=8,
+                           max_chars=9000,stage="Bulut AI ile altyazı çevriliyor")
+
+@app.get("/api/translation-engines")
+def translation_engines():
+    return {"cloud_configured":cloud_configured(),"cloud_model":cloud_model()}
 
 def read_speech_wav(path):
     """FFmpeg provides mono 16-bit 16 kHz PCM; bypass PyAV's version-dependent API."""
@@ -773,14 +795,22 @@ class TranslateCaptions(BaseModel):
     protected_names: str = Field(default="",max_length=2000)
     preserve_names: bool = True
     translation_engine: str = "classic"
+    cloud_consent: bool = False
 
 @app.post("/api/translate-captions")
 def translate_captions(body:TranslateCaptions):
     """Translate a previously recognized/edited transcript without ASR or FFmpeg."""
-    if not re.fullmatch(r"[a-z]{2,3}",body.source) or body.target not in {"en","tr"} or body.source==body.target or body.translation_engine not in {"classic","context"}:
+    if not re.fullmatch(r"[a-z]{2,3}",body.source) or body.target not in {"en","tr"} or body.source==body.target or body.translation_engine not in {"classic","context","cloud"}:
         raise HTTPException(400,"Geçersiz çeviri dili veya motoru.")
     if body.translation_engine=="context" and {body.source,body.target}!={"en","tr"}:
         raise HTTPException(400,"Bağlamlı çeviri şimdilik Türkçe ve İngilizce arasında destekleniyor.")
+    if body.translation_engine=="cloud":
+        if not body.cloud_consent:
+            raise HTTPException(400,"Transkriptin OpenAI servisine gönderilmesini onaylamalısın.")
+        if not cloud_configured():
+            raise HTTPException(503,"Bulut AI için ALLSAVE_OPENAI_API_KEY ayarlanmalı.")
+        if sum(len(c.text) for c in body.segments)>40000:
+            raise HTTPException(413,"Bulut AI için tek seferde en fazla 40.000 karakterlik transkript işlenebilir.")
     if any(not c.start<c.end<=body.duration+.15 for c in body.segments):
         raise HTTPException(400,"Geçersiz altyazı zamanlaması.")
     manual=parse_glossary(body.protected_names)
@@ -788,13 +818,21 @@ def translate_captions(body:TranslateCaptions):
     try:
         try:
             report("Çeviri modeli hazırlanıyor")
-            if body.translation_engine=="context":
+            if body.translation_engine=="cloud":
+                rows=cloud_rows(body.segments,body.duration,body.source,body.target,manual)
+            elif body.translation_engine=="context":
                 rows=contextual_rows(body.segments,body.duration,body.source,body.target,manual)
             else:
                 translator=(english_turkish_model() if (body.source,body.target)==("en","tr") else local_translation_model(body.source,body.target))
                 if translator is None:raise RuntimeError("Translation model unavailable")
                 rows=classic_rows(body.segments,body.duration,translator,manual,body.preserve_names,body.source,body.target,True)
+        except CloudTranslationError as exc:
+            raise HTTPException(503,str(exc)) from None
         except Exception as exc:
+            if body.translation_engine=="cloud":
+                # No raw provider response or transcript in logs.
+                logger.warning("Cloud translation validation failed: %s",type(exc).__name__)
+                raise HTTPException(503,"Bulut AI çevirisi doğrulanamadı. Orijinal metin korundu; tekrar deneyebilirsin.") from None
             logger.exception("Transcript translation failed")
             raise HTTPException(503,"Çeviri başarısız. Motoru ve terminaldeki ayrıntıyı kontrol et.") from exc
         return {"segments":rows,"subtitle_language":body.target}
