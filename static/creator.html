@@ -2,7 +2,18 @@
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AllSave · PC test</title>
 <style>
 :root{color-scheme:dark;font:15px system-ui;background:#111216;color:#f5f5f8}*{box-sizing:border-box}body{margin:0}main{max-width:1060px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}h1,h2,h3,p{margin:0 0 12px}h1{font-size:28px}h2{font-size:20px}p,small{color:#a8aab7;line-height:1.5}button,input,select,textarea{font:inherit}button,select,input,textarea{border:1px solid #373945;border-radius:9px;background:#20222b;color:#fff;padding:10px}button{cursor:pointer;font-weight:650}button.primary{background:#7864e4;border-color:#7864e4}button:disabled{opacity:.45;cursor:not-allowed}a{color:#c4b8ff}.card{background:#191b21;border:1px solid #30323d;border-radius:17px;padding:18px;margin-bottom:14px}.mode{display:block;width:100%;text-align:left;padding:24px}.mode.creator{border-color:#7864e4;background:#211e31}.mode strong{display:block;font-size:21px;margin:8px 0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.workspace{display:grid;grid-template-columns:minmax(240px,1fr) minmax(260px,1fr);gap:16px}.stage{position:relative;background:#090a0d;max-width:100%;margin:auto;overflow:hidden;border-radius:10px;line-height:0}.stage video{display:block;width:100%;height:100%;object-fit:contain}.overlay{position:absolute;left:50%;top:72%;transform:translate(-50%,-50%);width:max-content;max-width:85%;text-align:center;font-weight:800;font-size:16px;line-height:1.16;overflow-wrap:anywhere;text-shadow:0 1px 3px #000,1px 0 #000,-1px 0 #000,0 -1px #000;touch-action:none;cursor:grab;user-select:none;padding:3px;outline:1px dashed #b6a7ff}.overlay:active{cursor:grabbing}.field{display:grid;gap:6px;margin:12px 0}input[type=range]{padding:0;width:100%}textarea{width:100%;min-height:56px;resize:vertical}.cue{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:start;margin:8px 0}.cue button{font-size:12px;padding:7px}.scroll{max-height:270px;overflow:auto}.notice{min-height:22px;color:#c4b8ff;white-space:pre-wrap;overflow-wrap:anywhere} [hidden]{display:none!important}@media(max-width:650px){.workspace{grid-template-columns:1fr}main{padding:14px}}
-#progressPanel{position:sticky;bottom:10px;z-index:4;box-shadow:0 8px 30px #0008;border-color:#7864e4;margin-top:12px}#progressBar{width:100%;height:12px;accent-color:#a794ff}#progressPanel .row{justify-content:space-between}#progressStage{font-weight:650}#progressDetails{font-variant-numeric:tabular-nums}
+#progressPanel{position:sticky;bottom:10px;z-index:4;border-color:#7864e4;margin-top:12px;contain:paint}
+#progressPanel .row{justify-content:space-between}
+#progressStage{font-weight:650;flex:1}
+#progressPercent,#progressDetails{font-variant-numeric:tabular-nums}
+#progressPercent{min-width:52px;text-align:right}
+#progressBar{height:9px;width:100%;overflow:hidden;border-radius:999px;background:#34333f;margin:9px 0}
+#progressFill{height:100%;width:100%;background:#a794ff;border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform .35s ease-out;will-change:transform}
+#progressBar[data-indeterminate="true"][data-state="active"] #progressFill{width:28%;animation:sweep 2.2s linear infinite;transition:none}
+#progressBar[data-state="failed"] #progressFill{background:#e38c96}
+#progressBar[data-state="done"] #progressFill{background:#85d7af}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(360%)}}
+@media(prefers-reduced-motion:reduce){#progressFill{transition:none}#progressBar[data-indeterminate="true"][data-state="active"] #progressFill{animation:none;transform:translateX(120%)!important}}
 </style></head><body><main>
 <header><h1>◈ AllSave</h1><button id="switch" hidden>Mod değiştir</button></header>
 <section id="welcome"><h2>Nasıl kullanacaksın?</h2><p>PC test sürümü · iki mod da ücretsiz.</p><button class="card mode" id="standard"><strong>↓ Standart kullanıcı</strong><small>Video ve fotoğrafları indir.</small></button><button class="card mode creator" id="creator"><strong>✦ İçerik üretici</strong><small>Otomatik altyazı, ses, kırpma ve kapak araçları.</small></button></section>
@@ -11,25 +22,75 @@
 <div class="card"><h3>Diğer araçlar</h3><div class="row"><select id="audioFormat" aria-label="Ses formatı"><option>mp3</option><option>m4a</option><option>wav</option></select><button id="audio">Sadece sesi indir</button><button id="cover">Bu kareyi kapak olarak al</button></div><div class="row" style="margin-top:12px"><label>Başlangıç (sn) <input id="start" type="number" min="0" value="0" step=".1" style="width:85px"></label><label>Bitiş (sn) <input id="end" type="number" min="0" value="1" step=".1" style="width:85px"></label><button id="trim">Videoyu kırp</button></div></div></div>
 <div><div class="card"><h3>Otomatik altyazı</h3><label class="field">Konuşma tanıma kalitesi<select id="speechQuality"><option value="high" selected>Yüksek kalite · Whisper Large v3</option><option value="balanced">Hızlı · Whisper Small</option></select></label><small>Yüksek kalite ilk seferinde daha büyük bir model indirir ve CPU üzerinde daha uzun sürebilir.</small><label class="field">Konuşma dili<select id="language"><option value="auto" selected>Otomatik algıla (önerilen)</option><option value="tr">Türkçe</option><option value="en">İngilizce</option><option value="de">Almanca</option><option value="fr">Fransızca</option><option value="es">İspanyolca</option><option value="it">İtalyanca</option><option value="ar">Arapça</option><option value="nl">Felemenkçe</option><option value="ru">Rusça</option><option value="pt">Portekizce</option></select></label><label class="field">Altyazı dili<select id="target"><option value="original">Orijinal dil</option><option value="en">İngilizceye çevir</option><option value="tr">Türkçeye çevir (İngilizce konuşma)</option></select></label><div id="translationOptions" hidden><label class="field">Çeviri motoru<select id="translationEngine"><option value="classic">Yerel standart (kurulu)</option><option value="context">Bağlamlı AI · Ollama (isteğe bağlı)</option></select></label><small>Bağlamlı çeviri için Ollama ve qwen3:4b kurulmalı. Ücretli API kullanılmaz.</small></div><div id="nameOptions" hidden><label class="row"><input type="checkbox" id="preserveNames" checked> Özel isimleri otomatik koru</label><label class="field">Çevrilmeyecek isimler (isteğe bağlı)<textarea id="protectedNames" maxlength="2000" placeholder="Örn. MrBeast, Apple, New York, Batuhan" rows="2"></textarea></label><small>Kişi, marka ve yer adlarını orijinal bırak. Virgül veya yeni satır ile ayır.</small></div><button class="primary" id="generate">Altyazı oluştur</button><div class="field"><small id="detected"></small></div><div id="cues" class="scroll"></div></div>
 <div class="card"><h3>Konum ve tasarım</h3><div class="row"><button id="auto">Akıllı konum</button><button id="top">Üst</button><button id="mid">Orta</button><button id="bottom">Alt</button></div><small id="positionState">Manuel konum</small><label class="field">Yatay konum <input id="x" type="range" min="5" max="95" value="50"></label><label class="field">Dikey konum <input id="y" type="range" min="5" max="95" value="72"></label><label class="field">Stil<select id="style"><option value="white">Kalın beyaz</option><option value="yellow">Sarı</option><option value="mint">Mint yeşili</option></select></label><label class="field">Yazı boyutu<input id="size" type="range" min="2" max="8" step=".25" value="5"></label><div class="row"><button id="srt" disabled>SRT indir</button><button class="primary" id="render" disabled>Altyazılı MP4 indir</button></div></div></div></div>
-<div id="progressPanel" class="card" hidden aria-live="polite"><div class="row"><span id="progressStage">İşlem başlatılıyor</span><strong id="progressPercent"></strong></div><progress id="progressBar" max="100"></progress><div class="row"><small id="progressDetails">Geçen: 0 sn</small><small id="progressEta">Kalan süre hesaplanıyor</small></div></div><div id="notice" class="notice" role="status" aria-live="polite"></div></section>
+<div id="progressPanel" class="card" hidden><div class="row"><span id="progressStage" role="status" aria-live="polite">İşlem başlatılıyor</span><strong id="progressPercent"></strong></div><div id="progressBar" role="progressbar" aria-label="Geçerli aşamanın ilerlemesi" aria-valuemin="0" aria-valuemax="100" data-indeterminate="true" data-state="active"><div id="progressFill"></div></div><div class="row"><small id="progressDetails">Geçen: 0 sn</small><small id="progressEta">Kalan süre hesaplanıyor</small></div></div><div id="notice" class="notice" role="status" aria-live="polite"></div></section>
 </main><script>
 'use strict';
 const $=id=>document.getElementById(id), video=$('video'), stage=$('stage'), overlay=$('overlay');
 let file=null, sourceToken=null, url=null, segments=[], suggestion=null, busy=false, drag=null, autoMode=false, manualPosition=false;
 function message(s){$('notice').textContent=s}
-let jobId=null,jobStart=0,pollTimer=null,phase={stage:'',percent:null,eta:null},transfer=false;
+// Poll server snapshots infrequently; byte transfers are sampled independently.
+const POLL_MS=1500, TRANSFER_MS=250;
+let jobId=null,jobStart=0,pollTimer=null,clockTimer=null,pollAbort=null;
+let phase={stage:'',percent:null,eta:null},transfer=false;
 function timeLabel(seconds){const n=Math.max(0,Math.floor(seconds));return n>=60?Math.floor(n/60)+' dk '+n%60+' sn':n+' sn'}
-function drawProgress(){if(!jobId)return;$('progressStage').textContent=phase.stage;$('progressPercent').textContent=phase.percent==null?'':Math.round(phase.percent)+'%';if(phase.percent==null)$('progressBar').removeAttribute('value');else $('progressBar').value=phase.percent;$('progressDetails').textContent='Geçen: '+timeLabel((Date.now()-jobStart)/1000);$('progressEta').textContent=phase.eta==null?'Kalan süre henüz bilinmiyor':'Bu aşama: ~'+timeLabel(phase.eta)+' kaldı'}
-function setPhase(stage,percent=null,eta=null){phase={stage,percent,eta};drawProgress()}
-async function pollProgress(id){if(jobId!==id)return;try{const r=await fetch('/api/progress/'+id,{cache:'no-store'});if(r.ok){const p=await r.json();if(jobId===id&&!transfer)setPhase(p.stage,p.percent,p.eta)}}catch{}finally{if(jobId===id){drawProgress();pollTimer=setTimeout(()=>pollProgress(id),500)}}}
-function beginProgress(label){jobId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');jobStart=Date.now();transfer=false;$('progressPanel').hidden=false;setPhase(label);pollProgress(jobId)}
-function endProgress(ok){const elapsed=(Date.now()-jobStart)/1000;clearTimeout(pollTimer);if(ok){setPhase('Tamamlandı',100,0);$('progressEta').textContent='İşlem tamamlandı'}else{setPhase('İşlem başarısız',0);$('progressEta').textContent='Hata ayrıntısına bak'}$('progressDetails').textContent='Toplam: '+timeLabel(elapsed);jobId=null;transfer=false}
+function textIfChanged(id,value){const e=$(id);if(e.textContent!==value)e.textContent=value}
+function elapsed(){textIfChanged('progressDetails','Geçen: '+timeLabel((Date.now()-jobStart)/1000))}
+function drawProgress(){
+    const bar=$('progressBar'),fill=$('progressFill'),known=phase.percent!==null;
+    textIfChanged('progressStage',phase.stage);
+    textIfChanged('progressPercent',known?Math.round(phase.percent)+'%':'');
+    const indeterminate=String(!known);if(bar.dataset.indeterminate!==indeterminate)bar.dataset.indeterminate=indeterminate;
+    if(known){const value=String(Math.round(phase.percent));if(bar.getAttribute('aria-valuenow')!==value)bar.setAttribute('aria-valuenow',value)}
+    else if(bar.hasAttribute('aria-valuenow'))bar.removeAttribute('aria-valuenow');
+    const scale='scaleX('+(known?phase.percent/100:0)+')';if(fill.style.transform!==scale)fill.style.transform=scale;
+    textIfChanged('progressEta',phase.eta===null?'Kalan süre henüz bilinmiyor':'Bu aşama: ~'+timeLabel(phase.eta)+' kaldı');
+}
+function setPhase(stage,percent=null,eta=null){
+    const p=typeof percent==='number'&&Number.isFinite(percent)?Math.max(0,Math.min(100,percent)):null;
+    const e=typeof eta==='number'&&Number.isFinite(eta)&&eta>=0?eta:null;
+    phase={stage,percent:p,eta:e};drawProgress()
+}
+function stopPolling(){clearTimeout(pollTimer);pollTimer=null;if(pollAbort){pollAbort.abort();pollAbort=null}}
+async function pollProgress(id){
+    if(jobId!==id||transfer)return;
+    const controller=new AbortController();pollAbort=controller;
+    try{
+        const r=await fetch('/api/progress/'+id,{cache:'no-store',signal:controller.signal});
+        if(r.ok){const p=await r.json();if(jobId===id&&!transfer&&!controller.signal.aborted)setPhase(p.stage,p.percent,p.eta)}
+    }catch{}
+    finally{
+        if(pollAbort===controller)pollAbort=null;
+        if(jobId===id&&!transfer&&!controller.signal.aborted)pollTimer=setTimeout(()=>pollProgress(id),document.hidden?4000:POLL_MS)
+    }
+}
+function beginProgress(label){
+    stopPolling();clearInterval(clockTimer);video.pause();
+    jobId=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+    jobStart=Date.now();transfer=false;$('progressPanel').hidden=false;$('progressBar').dataset.state='active';
+    setPhase(label);elapsed();clockTimer=setInterval(elapsed,1000);
+    const id=jobId;pollTimer=setTimeout(()=>pollProgress(id),750);
+}
+function beginTransfer(label){transfer=true;stopPolling();setPhase(label)}
+function endProgress(ok){
+    const duration=(Date.now()-jobStart)/1000;stopPolling();clearInterval(clockTimer);clockTimer=null;
+    $('progressBar').dataset.state=ok?'done':'failed';
+    if(ok){setPhase('Tamamlandı',100,0);textIfChanged('progressEta','İşlem tamamlandı')}
+    else{setPhase('İşlem başarısız',phase.percent);textIfChanged('progressEta','Hata ayrıntısına bak')}
+    textIfChanged('progressDetails','Toplam: '+timeLabel(duration));jobId=null;transfer=false
+}
 async function readTransfer(r,label='Sonuç aktarılıyor'){
+    beginTransfer(label);
     const total=Number(r.headers.get('Content-Length')), reader=r.body?.getReader();
     if(!reader)return r.blob();
-    transfer=true;const chunks=[];let received=0;const started=Date.now();
-    for(;;){const {done,value}=await reader.read();if(done)break;chunks.push(value);received+=value.byteLength;setPhase(label,total>0?100*received/total:null,total>0&&received>0?(Date.now()-started)/1000*Math.max(0,total-received)/received:null)}
+    const chunks=[];let received=0,lastUpdate=0;const started=performance.now();
+    for(;;){
+        const {done,value}=await reader.read();if(done)break;
+        chunks.push(value);received+=value.byteLength;
+        const now=performance.now();
+        if(now-lastUpdate>=TRANSFER_MS){lastUpdate=now;setPhase(label,total>0?100*received/total:null,total>0&&received>0?(now-started)/1000*Math.max(0,total-received)/received:null)}
+    }
     if(total>0&&received!==total)throw Error('Dosya aktarımı eksik kaldı.');
+    if(total>0)setPhase(label,100,0);
     return new Blob(chunks,{type:r.headers.get('Content-Type')||'application/octet-stream'});
 }
 async function request(path,body,json=false){
@@ -66,7 +127,7 @@ $('importLink').onclick=async()=>{
     busy=true;controls();message('');beginProgress('Video bağlantıdan alınıyor');let ok=false,pendingToken=null;
     try{const result=await request('import-link',{url:link,authorized:true},true);
         if(!/^[A-Za-z0-9_-]{32}$/.test(result.source_token)||result.preview_url!=='/api/editor-source/'+result.source_token)throw Error('Geçersiz düzenleme oturumu.');
-        pendingToken=result.source_token;transfer=true;setPhase('Video ön izlemeye aktarılıyor');
+        pendingToken=result.source_token;beginTransfer('Video ön izlemeye aktarılıyor');
         const r=await fetch(result.preview_url,{cache:'no-store'});if(!r.ok)throw Error('Video ön izlemesi alınamadı.');
         const blob=await readTransfer(r,'Video ön izlemeye aktarılıyor');if(!blob.size||blob.size!==result.size)throw Error('Video aktarımı eksik kaldı.');
         clearVideo();releaseSource(sourceToken);file=null;sourceToken=pendingToken;pendingToken=null;url=URL.createObjectURL(blob);video.src=url;
