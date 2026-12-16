@@ -11,7 +11,7 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 - Apple dokümantasyonu: https://developer.apple.com/documentation/uikit/uipastecontrol ve https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html
 
 ## Birleşik PC test sürümü
-`start-creator.bat` ile http://127.0.0.1:8766 üzerinde iki mod açılır. Standart kullanıcı video/fotoğraf indirme arayüzüne, İçerik üretici altyazı ve video düzenleme arayüzüne gider. CR, kullanıcı adı ve açıklama kopyalama yalnızca içerik üretici arayüzündedir. X video içe aktarma standart açık medya motorunu ve yt-dlp alternatifini kullanır. Ayrıntılar ve yerel sınırlamalar: [CREATOR-PC.md](CREATOR-PC.md). Aşağıdaki 8765 başlatma komutu yalnızca eski bağımsız indirme prototipi içindir.
+`start-creator.bat` ile http://127.0.0.1:8766 üzerinde iki mod açılır. Standart kullanıcı video/fotoğraf indirme arayüzüne, İçerik üretici video, ses ve kapak araçlarına gider. CR, kullanıcı adı ve açıklama kopyalama yalnızca içerik üretici arayüzündedir. X video içe aktarma standart açık medya motorunu ve yt-dlp alternatifini kullanır. Ayrıntılar ve yerel sınırlamalar: [CREATOR-PC.md](CREATOR-PC.md). Aşağıdaki 8765 başlatma komutu yalnızca eski bağımsız indirme prototipi içindir.
 
 ## Windows'ta başlatma
 1. Python 3.11 veya daha yeni sürümünü python.org üzerinden yükle. Python Launcher (py) seçeneği açık olsun.
