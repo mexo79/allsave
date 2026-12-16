@@ -1,8 +1,7 @@
-fastapi>=0.115,<1
-uvicorn>=0.30,<1
+-r requirements.txt
 python-multipart>=0.0.20,<1
 faster-whisper>=1.1,<2
 opencv-python-headless>=4.10,<5
 
-yt-dlp[default]
 argostranslate>=1.11,<2
+
