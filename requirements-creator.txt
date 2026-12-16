@@ -1,7 +1,2 @@
 -r requirements.txt
 python-multipart>=0.0.20,<1
-faster-whisper>=1.1,<2
-opencv-python-headless>=4.10,<5
-
-argostranslate>=1.11,<2
-
