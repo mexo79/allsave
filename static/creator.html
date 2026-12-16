@@ -1,7 +1,86 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AllSave · PC test</title>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AllSave · Video araçları</title>
 <style>
-:root{color-scheme:dark;font:15px system-ui;background:#111216;color:#f5f5f8}*{box-sizing:border-box}body{margin:0}main{max-width:1060px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}h1,h2,h3,p{margin:0 0 12px}h1{font-size:28px}h2{font-size:20px}p,small{color:#a8aab7;line-height:1.5}button,input,select,textarea{font:inherit}button,select,input,textarea{border:1px solid #373945;border-radius:9px;background:#20222b;color:#fff;padding:10px}button{cursor:pointer;font-weight:650}button.primary{background:#7864e4;border-color:#7864e4}button:disabled{opacity:.45;cursor:not-allowed}a{color:#c4b8ff}.card{background:#191b21;border:1px solid #30323d;border-radius:17px;padding:18px;margin-bottom:14px}.mode{display:block;width:100%;text-align:left;padding:24px}.mode.creator{border-color:#7864e4;background:#211e31}.mode strong{display:block;font-size:21px;margin:8px 0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.workspace{display:grid;grid-template-columns:minmax(240px,1fr) minmax(260px,1fr);gap:16px}.stage{position:relative;background:#090a0d;max-width:100%;margin:auto;overflow:hidden;border-radius:10px;line-height:0}.stage video{display:block;width:100%;height:100%;object-fit:contain}.field{display:grid;gap:6px;margin:12px 0}input[type=range]{padding:0;width:100%}.notice{min-height:22px;color:#c4b8ff;white-space:pre-wrap;overflow-wrap:anywhere} [hidden]{display:none!important}@media(max-width:650px){.workspace{grid-template-columns:1fr}main{padding:14px}}
+:root{font:16px/1.5 "Segoe UI",Arial,sans-serif;color:#201d35;background:#f6f6fc;--purple:#593bd0;--line:#dcdce9;--muted:#615e76}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#ece9ff,transparent 68%)}
+[hidden]{display:none!important}
+header{background:#ffffffed;border-bottom:1px solid var(--line)}
+nav,main{width:min(calc(100% - 40px),1056px);margin:auto}
+nav,.row,.between,button,.logo,.icon,.tabs,.entry{display:flex;align-items:center;gap:10px}
+nav,.between{justify-content:space-between}
+nav{height:76px}
+.logo{font-size:23px;font-weight:800;letter-spacing:-1px}
+.logo b,.icon{display:grid;place-items:center;background:#eeeaff;color:var(--purple);width:46px;height:46px;border-radius:14px}
+.logo b{background:var(--purple);color:white;width:36px;height:36px;border-radius:11px}
+i{display:inline-flex;flex:none}
+i svg{width:21px;height:21px}
+main{padding:clamp(28px,6vh,76px) 0 60px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.2;letter-spacing:-1.25px;margin-bottom:10px}
+h2{font-size:21px;letter-spacing:-.5px}
+p,small{color:var(--muted)}
+small{font-size:14px}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,select,input:not([type=range]){background:white;border:1px solid var(--line);border-radius:11px;min-height:46px;padding:10px 15px}
+button{justify-content:center;font-weight:600;font-size:15px;cursor:pointer}
+button:hover:not(:disabled){background:#f1eeff;border-color:#a69bea;color:#4526b0}
+button:disabled{cursor:default;opacity:.54}
+@media(min-width:801px) and (max-width:970px){.workspace{grid-template-columns:1fr 1fr}.workspace .card{padding:14px}}
+:focus-visible{outline:3px solid #3d28b7;outline-offset:4px}
+button.primary{background:var(--purple);color:white;border-color:var(--purple)}
+button.primary:hover:not(:disabled){background:#4226ad;color:white}
+.card{border:1px solid #e2e0ee;border-radius:21px;background:white;box-shadow:0 8px 28px #2e215209,0 2px 5px #2e215204;padding:clamp(20px,3vw,32px)}
+#welcome,#source{max-width:780px;margin:auto}
+#welcome{text-align:center;padding-top:6vh}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:32px}
+.mode{display:grid;justify-items:start;text-align:left;gap:12px;font-weight:400}
+.mode strong{font-size:22px;letter-spacing:-.6px}
+.mode .between{width:100%;margin-bottom:10px;color:var(--purple)}
+#creator{border-color:#bcb2f9}
+#creator .icon{background:var(--purple);color:#fff}
+#source .card{margin:25px 0 16px}
+label{font-weight:600;font-size:15px;display:block}
+.entry{margin-top:8px}
+.input{flex:1;min-width:0;display:flex;align-items:center;padding:3px 5px 3px 15px;border:1px solid #bab8cc;border-radius:12px;color:var(--muted)}
+.input:focus-within{border-color:var(--purple);box-shadow:0 0 0 3px #ede9ff}
+.input #link{border:none;outline:none;flex:1;min-height:44px;padding:8px 10px;color:#201d35;background:transparent}
+#paste{border:none;min-height:44px;background:#f2efff;color:#5035bd;padding:9px 12px}
+#importLink{min-height:52px;padding-inline:22px}
+.divider{display:flex;align-items:center;gap:16px;color:var(--muted);font-size:14px;margin:20px 0}
+.divider:before,.divider:after{content:'';background:#e6e4ef;height:1px;flex:1}
+#drop{width:100%;display:flex;flex-direction:column;gap:7px;background:#faf9ff;border:2px dashed #c8bfef;padding:30px 12px;border-radius:16px;font-size:17px}
+#drop:hover,#drop.over{background:#efebff;border-color:var(--purple)}
+#drop small{font-weight:400}
+#drop .icon{width:52px;height:52px;margin-bottom:5px}
+#drop svg{width:28px;height:28px}
+#drop .choose{font-size:15px;color:var(--purple);text-decoration:underline;text-underline-offset:3px}
+.hint{font-size:14px;text-align:center}
+.workspace{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px;align-items:start;margin-top:24px}
+.workspace .card{padding:20px;min-width:0}
+#sourceName,#creditText,#captionText,#notice{overflow-wrap:anywhere}
+#sourceName{max-width:65ch}
+#change{flex:none}
+video{display:block;background:#10101a;width:100%;max-height:54vh;min-height:180px;border-radius:12px}
+.tabs{gap:4px;background:#f3f2fa;padding:4px;border-radius:13px;margin-bottom:22px}
+.tabs button{background:transparent;border:1px solid transparent;flex:1;padding:6px;color:#535067;gap:6px}
+.tabs [aria-pressed=true]{background:white;color:var(--purple);border-color:#ded9f7;box-shadow:0 2px 4px #26164e0a}
+.panel p,#postMeta p{font-size:15px;margin:8px 0 14px}
+.panel .primary,.panel select,.panel input{width:100%;margin-top:8px}
+.panel .primary{margin-top:20px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.fields button{width:100%;padding:6px;color:var(--purple);margin-top:6px}
+#rangeInfo{display:block;color:var(--muted);font-size:14px}
+#rangeInfo.invalid,#notice.error{color:#9a2345}
+#postMeta{margin-top:18px}
+#captionText{white-space:pre-wrap;max-height:180px;overflow:auto}
+.row,.between{flex-wrap:wrap}
+#creditText{display:block;margin:12px 0;font:inherit}
+#metaCopyNotice{display:block;margin-top:6px;color:#4834ad}
+#notice:not(:empty){margin:14px auto;padding:14px 18px;border-radius:12px;background:white;max-width:780px;color:#44358e}
+#progressPanel{max-width:780px;margin:auto;padding:18px}
+@media(max-width:800px){.workspace{grid-template-columns:1fr}video{max-height:40vh}.workspace .card{padding:15px}}
+@media(max-width:600px){nav,main{width:calc(100% - 28px)}nav{height:66px}.choices{grid-template-columns:1fr}.entry{display:grid;grid-template-columns:100%}#paste span,.input>i{display:none}.input{padding-left:3px}#drop{font-size:16px;padding:24px 6px}.card{padding:16px}.tabs button{flex-direction:column;gap:2px;font-size:14px}.fields button{font-size:14px}#welcome{padding-top:0}.logo{font-size:20px}#switch{padding:8px 10px}.hint{font-size:13px}#drop small{font-size:13px}}
 #progressPanel{position:sticky;bottom:10px;z-index:4;border-color:#7864e4;margin-top:12px;contain:paint}
 #progressPanel .row{justify-content:space-between}
 #progressStage{font-weight:650;flex:1}
@@ -14,18 +93,75 @@
 #progressBar[data-state="done"] #progressFill{background:#85d7af}
 @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(360%)}}
 @media(prefers-reduced-motion:reduce){#progressFill{transition:none}#progressBar[data-indeterminate="true"][data-state="active"] #progressFill{animation:none;transform:translateX(120%)!important}}
-</style></head><body><main>
-<header><h1>◈ AllSave</h1><button id="switch" hidden>Mod değiştir</button></header>
-<section id="welcome"><h2>Nasıl kullanacaksın?</h2><p>PC test sürümü · iki mod da ücretsiz.</p><button class="card mode" id="standard"><strong>↓ Standart kullanıcı</strong><small>Video ve fotoğrafları indir.</small></button><button class="card mode creator" id="creator"><strong>✦ İçerik üretici</strong><small>Ses, kırpma ve kapak araçları.</small></button></section>
-<section id="studio" hidden><h2>İçerik üretici</h2><div class="card"><h3>Video kaynağı</h3><label class="field">Video bağlantısı<input id="link" type="url" placeholder="Instagram, TikTok, X veya Facebook linki" autocomplete="off" spellcheck="false"></label><button id="importLink" class="primary">Linkten videoyu al</button><p style="margin:10px 0"><small>Yalnızca kullanım hakkına sahip olduğun videoları işle.</small></p><label class="field">Veya bilgisayardan video seç<input id="file" type="file" accept="video/*,.mov,.mp4,.mkv,.webm"></label><small id="sourceName"></small><div id="postMeta" hidden style="margin-top:14px;border-top:1px solid #373945;padding-top:12px"><h3>Gönderi bilgileri</h3><p id="metaNotice" role="status"></p><div class="row" id="creditRow" hidden><code id="creditText"></code><button id="copyCredit">CR kopyala</button><button id="copyHandle">@user kopyala</button></div><div id="captionRow" hidden><p id="captionText" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto"></p><div class="row"><button id="copyCaption">Açıklamayı kopyala</button><button id="copyCaptionCredit">Açıklama + CR kopyala</button></div></div><small id="metaCopyNotice" role="status"></small></div><p><small>En fazla 200 MB ve 10 dakika. Video bilgisayarında işlenir.</small></p></div>
-<div id="tools" hidden class="workspace"><div class="card"><h3>Video ön izlemesi</h3><div id="stage" class="stage"><video id="video" playsinline preload="metadata"></video></div><div class="row" style="margin-top:12px"><button id="play">Oynat / duraklat</button><span id="clock">0:00</span></div><input id="seek" aria-label="Video zamanı" type="range" min="0" max="1" value="0" step=".01"></div>
-<div class="card"><h3>Diğer araçlar</h3><div class="row"><select id="audioFormat" aria-label="Ses formatı"><option>mp3</option><option>m4a</option><option>wav</option></select><button id="audio">Sadece sesi indir</button><button id="cover">Bu kareyi kapak olarak al</button></div><div class="row" style="margin-top:12px"><label>Başlangıç (sn) <input id="start" type="number" min="0" value="0" step=".1" style="width:85px"></label><label>Bitiş (sn) <input id="end" type="number" min="0" value="1" step=".1" style="width:85px"></label><button id="trim">Videoyu kırp</button></div></div></div>
+</style></head><body>
+<header><nav aria-label="Ana menü"><span class="logo"><b><i data-icon="save"></i></b>AllSave</span><button id="switch" hidden><i data-icon="back"></i>Mod değiştir</button></nav></header>
+<main>
+<section id="welcome">
+<h1>Nasıl kullanacaksın?</h1><p>İstediğin zaman mod değiştirebilirsin.</p>
+<div class="choices">
+<button class="card mode" id="standard"><span class="between"><span class="icon"><i data-icon="save"></i></span><i data-icon="next"></i></span><strong>Standart kullanıcı</strong><span>Video ve fotoğrafları indir.</span></button>
+<button class="card mode" id="creator"><span class="between"><span class="icon"><i data-icon="cut"></i></span><i data-icon="next"></i></span><strong>İçerik üreticisi</strong><span>Videoyu kırp, sesi veya kapağı al.</span></button>
+</div></section>
+<section id="studio" hidden>
+<div id="source">
+<h1>İçerik üreticisi</h1><p>Videonu ekle, kırp, sesini çıkar veya bir kareyi kapak olarak kaydet.</p>
+<div class="card">
+<label for="link">Video bağlantısı</label>
+<div class="entry"><div class="input"><i data-icon="link"></i><input id="link" type="url" placeholder="https://…" aria-describedby="platforms" autocomplete="off" spellcheck="false"><button id="paste" aria-label="Panodan yapıştır"><i data-icon="paste"></i><span>Yapıştır</span></button></div>
+<button id="importLink" class="primary">Videoyu al <i data-icon="next"></i></button></div>
+<small id="platforms" style="display:block;margin-top:10px">Instagram · TikTok · X (Twitter) · Facebook</small>
+<div class="divider">veya</div>
+<input id="file" type="file" hidden accept="video/*,.mov,.mp4,.mkv,.webm">
+<button id="drop"><span class="icon"><i data-icon="upload"></i></span><span>Videoyu buraya sürükle</span><span class="choose">Cihazdan video seç</span><small>En fazla 200 MB · 10 dakika</small></button>
+</div>
+<p class="hint">Yalnızca kullanım hakkına sahip olduğun videoları işle.</p>
+<button id="cancelChange" hidden style="margin:16px auto">Mevcut videoya dön</button>
+</div>
+<div id="tools" hidden>
+<div class="between"><div style="min-width:0"><h1 id="editorTitle" tabindex="-1">Video düzenle</h1><p id="sourceName"></p></div><button id="change">Videoyu değiştir</button></div>
+<div class="workspace">
+<div class="card"><video id="video" playsinline controls preload="metadata" aria-label="Video ön izlemesi"></video></div>
+<div>
+<div class="card">
+<div class="tabs" role="group" aria-label="Video araçları">
+<button data-panel="cutPanel" aria-pressed="true"><i data-icon="cut"></i>Kırp</button>
+<button data-panel="soundPanel" aria-pressed="false"><i data-icon="sound"></i>Ses</button>
+<button data-panel="framePanel" aria-pressed="false"><i data-icon="frame"></i>Kapak</button>
+</div>
+<section id="cutPanel" class="panel"><h2>Videoyu kırp</h2><p>Videoyu istediğin noktada durdurup başlangıç ve bitişi işaretle.</p>
+<div class="fields">
+<div><label for="start">Başlangıç (sn)</label><input type="number" id="start" step=".01" min="0" value="0" aria-describedby="rangeInfo"><button id="markStart" aria-label="Buradan başla, oynatma konumunu başlangıç yap">Buradan başla</button></div>
+<div><label for="end">Bitiş (sn)</label><input type="number" id="end" step=".01" min="0" aria-describedby="rangeInfo"><button id="markEnd" aria-label="Burada bitir, oynatma konumunu bitiş yap">Burada bitir</button></div>
+</div>
+<output id="rangeInfo" for="start end"></output>
+<div class="row" style="margin-top:12px"><button id="preview">Seçimi oynat</button><button id="reset">Sıfırla</button></div>
+<button class="primary" id="trim"><i data-icon="save"></i>Kırp ve indir (MP4)</button></section>
+<section id="soundPanel" class="panel" hidden><h2>Sesi çıkar</h2><p>Videonun tamamındaki sesi ayrı bir dosya olarak indir.</p>
+<label for="audioFormat">Ses formatı</label><select id="audioFormat"><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="wav">WAV</option></select>
+<button class="primary" id="audio"><i data-icon="save"></i>Sesi indir</button></section>
+<section id="framePanel" class="panel" hidden><h2>Kapak seç</h2><p>Videoyu istediğin karede durdur. Ekrandaki kareyi JPG olarak indir.</p>
+<span id="frameTime"></span><button class="primary" id="cover"><i data-icon="save"></i>Kapağı indir (JPG)</button></section>
+</div>
+<div id="postMeta" hidden class="card"><h3>Gönderi bilgileri</h3><p id="metaNotice" role="status"></p><div class="row" id="creditRow" hidden><code id="creditText"></code><button id="copyCredit">CR kopyala</button><button id="copyHandle">@user kopyala</button></div><div id="captionRow" hidden><p id="captionText" tabindex="0" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto"></p><div class="row"><button id="copyCaption">Açıklamayı kopyala</button><button id="copyCaptionCredit">Açıklama + CR kopyala</button></div></div><small aria-live="polite" id="metaCopyNotice" role="status"></small></div></div></div></div>
 <div id="progressPanel" class="card" hidden><div class="row"><span id="progressStage" role="status" aria-live="polite">İşlem başlatılıyor</span><strong id="progressPercent"></strong></div><div id="progressBar" role="progressbar" aria-label="Geçerli aşamanın ilerlemesi" aria-valuemin="0" aria-valuemax="100" data-indeterminate="true" data-state="active"><div id="progressFill"></div></div><div class="row"><small id="progressDetails">Geçen: 0 sn</small><small id="progressEta">Kalan süre hesaplanıyor</small></div></div><div id="notice" class="notice" role="status" aria-live="polite"></div></section>
 </main><script>
 'use strict';
-const $=id=>document.getElementById(id), video=$('video'), stage=$('stage');
-let file=null, sourceToken=null, url=null, busy=false;
-function message(s){$('notice').textContent=s}
+const $=id=>document.getElementById(id),video=$('video');
+const icons={
+ save:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+ upload:'M12 16V4m-5 5 5-5 5 5M4 15v5h16v-5',
+ back:'M20 12H4m7-7-7 7 7 7',next:'M4 12h16m-7-7 7 7-7 7',
+ link:'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
+ paste:'M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h4',
+ cut:'M9 6a3 3 0 1 0-6 0 3 3 0 0 0 6 0M9 18a3 3 0 1 0-6 0 3 3 0 0 0 6 0M8 8l12 12M8 16 20 4',
+ sound:'M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4',
+ frame:'M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 6M11 9a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0'
+};
+for(const el of document.querySelectorAll('[data-icon]')){
+ el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[el.dataset.icon]+'"/></svg>';
+}
+let file=null,sourceToken=null,url=null,busy=false,ready=false,previewing=false;
+function message(s,error=false){$('notice').classList.toggle('error',error);$('notice').textContent=s}
 // Poll server snapshots infrequently; byte transfers are sampled independently.
 const POLL_MS=1500, TRANSFER_MS=250;
 let jobId=null,jobStart=0,pollTimer=null,clockTimer=null,pollAbort=null;
@@ -109,17 +245,69 @@ async function loadPostMetadata(link,token){
     clearPostMetadata();$('postMeta').hidden=false;$('metaNotice').textContent='Gönderi bilgileri alınıyor…';
     try{const r=await fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:link})});if(!r.ok)throw Error();const d=await r.json();if(sourceToken!==token)return;postMeta=d;$('creditRow').hidden=!d.via;$('creditText').textContent=d.via||'';$('captionRow').hidden=!d.description;$('captionText').textContent=d.description||'';$('copyCaptionCredit').disabled=!d.via;$('metaNotice').textContent=d.via||d.description?'':'Gönderi bilgileri bulunamadı.';}catch{if(sourceToken===token)$('metaNotice').textContent='Gönderi bilgileri alınamadı; video düzenlenebilir.';}
 }
-function resetEditor(label){clearPostMetadata();$('sourceName').textContent=label;$('tools').hidden=false;controls()}
-function clearVideo(){video.pause();video.removeAttribute('src');video.load();if(url)URL.revokeObjectURL(url);url=null;}
-
-function mode(m){$('welcome').hidden=!!m;$('studio').hidden=m!=='creator';$('switch').hidden=!m;if(m!=='creator')video.pause();else resize()}
-$('standard').onclick=()=>location.assign('/standard');$('creator').onclick=()=>mode('creator');$('switch').onclick=()=>{if(!busy)mode(null)};
-function controls(){for(const id of ['switch','file','link','importLink','audio','cover','trim','audioFormat','start','end'])$(id).disabled=busy}
-function resize(){if(!video.videoWidth)return;const avail=stage.parentElement.clientWidth-36;const w=Math.max(1,Math.min(avail,440,560*video.videoWidth/video.videoHeight));stage.style.width=w+'px';stage.style.height=w*video.videoHeight/video.videoWidth+'px'}
-function loadSource(chosen,label){if(chosen.size>200*1024*1024){message('Dosya en fazla 200 MB olabilir.');return false}clearVideo();releaseSource(sourceToken);sourceToken=null;file=chosen;url=URL.createObjectURL(file);video.src=url;resetEditor(label);return true}
-$('file').onchange=()=>{if(busy)return;const chosen=$('file').files[0];if(!chosen)return;if(loadSource(chosen,'Dosya: '+chosen.name))message('Video hazır.');else $('file').value=''};
+const panels=[...document.querySelectorAll('[data-panel]')];
+function selectTool(button){
+ stopPreview();
+ for(const b of panels){
+   b.setAttribute('aria-pressed',String(b===button));
+   $(b.dataset.panel).hidden=b!==button;
+ }
+}
+for(const button of panels)button.onclick=()=>selectTool(button);
+function showSource(show){
+ video.pause();$('source').hidden=!show;$('tools').hidden=show;
+ $('cancelChange').hidden=!ready;message('');$('progressPanel').hidden=true;
+ (show?$('link'):$('editorTitle')).focus();
+}
+function resetEditor(label){
+ ready=false;clearPostMetadata();$('sourceName').textContent=label;
+ selectTool(panels[0]);showSource(false);controls();
+}
+function clearVideo(){
+ stopPreview();video.pause();video.removeAttribute('src');video.load();
+ if(url)URL.revokeObjectURL(url);url=null;ready=false;
+}
+function mode(m){
+ $('welcome').hidden=!!m;$('studio').hidden=m!=='creator';$('switch').hidden=!m;
+ if(!m){video.pause();$('creator').focus()}
+ else ($('tools').hidden?$('link'):$('editorTitle')).focus();
+}
+$('standard').onclick=()=>location.assign('/standard');
+$('creator').onclick=()=>mode('creator');
+$('switch').onclick=()=>{if(!busy)mode(null)};
+$('change').onclick=()=>{showSource(true);$('link').select()};
+$('cancelChange').onclick=()=>showSource(false);
+function controls(){
+ for(const id of ['switch','file','link','importLink','paste','drop','change','cancelChange'])$(id).disabled=busy;
+ for(const b of document.querySelectorAll('.panel button,.panel input,.panel select,.tabs button'))b.disabled=busy||!ready;
+ if(ready)validateRange();
+}
+$('paste').onclick=async()=>{
+ try{
+  const text=(await navigator.clipboard.readText()).trim();if(busy||$('source').hidden)return;
+  if(!text)throw Error();
+  $('link').value=text;message('');$('importLink').focus();
+ }catch{message('Bağlantıyı alana elle yapıştırabilirsin (Ctrl + V).',true);$('link').focus()}
+};
+$('drop').onclick=()=>$('file').click();
+function choose(chosen){
+ if(!chosen||busy)return;
+ $('progressPanel').hidden=true;
+ if(!chosen.type.startsWith('video/')&&!/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(chosen.name))return message('Bir video dosyası seç.',true);
+ if(!chosen.size||chosen.size>200*1024*1024)return message('Boş olmayan, en fazla 200 MB boyutunda bir video seç.',true);
+ clearVideo();releaseSource(sourceToken);sourceToken=null;file=chosen;
+ url=URL.createObjectURL(file);video.src=url;resetEditor(chosen.name);$('link').value='';
+}
+$('file').onchange=()=>{choose($('file').files[0]);$('file').value=''};
+$('drop').ondragover=e=>{e.preventDefault();if(!busy)$('drop').classList.add('over')};
+$('drop').ondragleave=()=>$('drop').classList.remove('over');
+$('drop').ondrop=e=>{
+ e.preventDefault();$('drop').classList.remove('over');if(busy)return;
+ if(e.dataTransfer.files.length!==1)return message('Tek bir video dosyası bırak.',true);
+ choose(e.dataTransfer.files[0]);
+};
 $('importLink').onclick=async()=>{
-    if(busy)return;const link=$('link').value.trim();if(!link){message('Önce bir video bağlantısı gir.');return}
+    if(busy)return;const link=$('link').value.trim();if(!link){message('Önce bir video bağlantısı gir.',true);$('link').focus();return}
     busy=true;controls();message('');beginProgress('Video bağlantıdan alınıyor');let ok=false,pendingToken=null;
     try{const result=await request('import-link',{url:link,authorized:true},true);
         if(!/^[A-Za-z0-9_-]{32}$/.test(result.source_token)||result.preview_url!=='/api/editor-source/'+result.source_token)throw Error('Geçersiz düzenleme oturumu.');
@@ -127,17 +315,49 @@ $('importLink').onclick=async()=>{
         const r=await fetch(result.preview_url,{cache:'no-store'});if(!r.ok)throw Error('Video ön izlemesi alınamadı.');
         const blob=await readTransfer(r,'Video ön izlemeye aktarılıyor');if(!blob.size||blob.size!==result.size)throw Error('Video aktarımı eksik kaldı.');
         clearVideo();releaseSource(sourceToken);file=null;sourceToken=pendingToken;pendingToken=null;url=URL.createObjectURL(blob);video.src=url;
-        resetEditor('Kaynak: sosyal medya bağlantısı');$('file').value='';message('Video düzenlemeye hazır. Dışa aktarmadıkça bilgisayarına indirme başlatılmaz.');ok=true;loadPostMetadata(link,sourceToken);
-    }catch(e){releaseSource(pendingToken);message(e.message||'Video alınamadı.')}finally{endProgress(ok);busy=false;controls()}
+        resetEditor('Kaynak: sosyal medya bağlantısı');$('file').value='';ok=true;loadPostMetadata(link,sourceToken);
+    }catch(e){releaseSource(pendingToken);message(e.message||'Video alınamadı.',true)}finally{endProgress(ok);busy=false;controls()}
 };
 $('link').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('importLink').click()}};
-video.onloadedmetadata=()=>{if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>600){message('En fazla 10 dakikalık video seç.');$('tools').hidden=true;return}$('seek').max=video.duration;$('end').value=video.duration.toFixed(2);resize()};
-video.onerror=()=>{if(video.getAttribute('src'))message(sourceToken?'Video ön izlemesi açılamadı. Oturum bitmiş olabilir; linki tekrar aç.':'Tarayıcı bu videoyu ön izleyemiyor. MP4/H.264 deneyebilirsin.');};
-video.ontimeupdate=()=>{$('seek').value=video.currentTime;$('clock').textContent=video.currentTime.toFixed(1)+' / '+(video.duration||0).toFixed(1)+' sn'};
-$('seek').oninput=()=>{video.currentTime=Number($('seek').value)};$('play').onclick=()=>video.paused?video.play().catch(()=>message('Video oynatılamadı.')):video.pause();
-window.addEventListener('resize',resize);
+function mediaError(reason){
+ clearVideo();releaseSource(sourceToken);sourceToken=null;file=null;
+ showSource(true);message(reason,true);controls();
+}
+function showFrame(){$('frameTime').textContent='Kare zamanı · '+video.currentTime.toFixed(2)+' sn'}
+function resetRange(){
+ stopPreview();$('start').value='0';$('end').value=video.duration.toFixed(2);validateRange();
+}
+video.onloadedmetadata=()=>{
+ if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>600)return mediaError('En fazla 10 dakikalık geçerli bir video seç.');
+ ready=true;resetRange();showFrame();controls();
+};
+video.onerror=()=>{if(video.getAttribute('src'))mediaError('Ön izleme açılamadı. MP4/H.264 biçiminde bir video dene.')};
+function stopPreview(){const active=previewing;previewing=false;if(active&&!video.paused)video.pause();$('preview').textContent='Seçimi oynat'}
+video.onpause=()=>{if(video.paused)stopPreview()};
+video.ontimeupdate=()=>{
+ showFrame();
+ if(previewing&&video.currentTime>=Number($('end').value)){stopPreview();video.currentTime=Math.min(video.duration,Number($('end').value))}
+};
+function validateRange(){
+ const a=$('start').valueAsNumber,b=$('end').valueAsNumber;
+ const valid=ready&&a>=0&&a<b&&b<=Number(video.duration.toFixed(2))&&a<video.duration;
+ $('rangeInfo').textContent=valid?'Seçilen süre · '+(b-a).toFixed(2)+' sn':'Başlangıç, bitişten önce olmalı. Video süresi '+video.duration.toFixed(2)+' sn.';
+ $('rangeInfo').classList.toggle('invalid',!valid);
+ $('trim').disabled=busy||!valid;$('preview').disabled=busy||!valid;
+ return valid;
+}
+for(const id of ['start','end'])$(id).oninput=()=>{stopPreview();validateRange()};
+function mark(id){stopPreview();video.pause();$(id).value=video.currentTime.toFixed(2);validateRange()}
+$('markStart').onclick=()=>mark('start');$('markEnd').onclick=()=>mark('end');
+$('reset').onclick=resetRange;
+$('preview').onclick=async()=>{
+ if(previewing)return stopPreview();
+ if(!validateRange())return;
+ video.currentTime=Number($('start').value);previewing=true;$('preview').textContent='Durdur';
+ try{await video.play()}catch{stopPreview();message('Ön izleme başlatılamadı.',true)}
+};
 function form(fields){const f=new FormData();if(sourceToken)f.append('source_token',sourceToken);else if(file)f.append('file',file);for(const [k,v] of Object.entries(fields))f.append(k,String(v));return f}
-async function task(label,fn){if(busy||(!file&&!sourceToken))return;busy=true;controls();message('');beginProgress(label);let ok=false;try{await fn();ok=true}catch(e){message(e.message||'İşlem başarısız.')}finally{endProgress(ok);busy=false;controls()}return ok}
+async function task(label,fn){if(busy||(!file&&!sourceToken))return;busy=true;controls();message('');beginProgress(label);let ok=false;try{await fn();ok=true}catch(e){message(e.message||'İşlem başarısız.',true)}finally{endProgress(ok);busy=false;controls()}return ok}
 async function call(path,fields){const blob=await request(path,form(fields));return new Response(blob)}
 function download(blob,name){const href=URL.createObjectURL(blob);const a=document.createElement('a');a.href=href;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000)}
 async function save(operation,fields,name){const r=await call('export',{operation,...fields});const blob=await r.blob();if(!blob.size)throw Error('Boş çıktı.');download(blob,name);message('Dosya hazır. Tarayıcı indirmelerini kontrol et.')}
