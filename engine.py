@@ -32,6 +32,9 @@ def classify_error(message):
     if any(x in s for x in ('404','not found','unavailable','does not exist','deleted')): return 'unavailable'
     if any(x in s for x in ('401','unauthorized','403','forbidden','access denied')): return 'access'
     if any(x in s for x in ('no module named','unrecognized arguments','unknown option')): return 'installation'
+    if 'requested format is not available' in s or 'no video formats found' in s: return 'format'
+    if 'does not pass filter' in s or 'does not match filter' in s: return 'filter'
+    if 'filesize is larger' in s or 'max-filesize' in s: return 'size'
     return 'unknown'
 
 ERROR_MESSAGES={
@@ -42,6 +45,8 @@ ERROR_MESSAGES={
     'missing_media':'Instagram herkese açık sayfada tam medya listesini sunmadı. Albüm eksik indirilmeyecek.',
     'network':'Instagram sayfasına veya medya sunucusuna erişilemedi.',
     'size':'Dosya boyutu sınırı aşıldı.',
+    'format':'Gönderide kullanılabilir video akışı bulunamadı.',
+    'filter':'Video süre veya canlı yayın koşullarına uymuyor.',
     'installation':'İndirme motoru eksik veya uyumsuz. update-engines.bat dosyasını çalıştır.',
 }
 
@@ -58,7 +63,11 @@ class Options:
 def has_ffmpeg():
     return bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))
 
-def order(post, options=Options()):
+def order(post, options=Options(), video_fallback=False):
+    # Creator imports should reuse the X public media engine that powers
+    # standard downloads. Only explicitly requested Best/video jobs opt in.
+    if video_fallback and post.platform=='twitter' and options==Options('video','best'):
+        return ('gallery_dl','yt_dlp')
     # Automatic Video / Best must retain the working public Reel fallback.
     if post.platform=='instagram' and post.kind=='video' and '/reel/' in post.url and options.mode=='video' and options.quality=='best':
         return ('yt_dlp','public_ig')
@@ -90,6 +99,8 @@ def command(engine, post, folder, options=Options(), ffmpeg=None):
             args+=['-f','b']
         return args+['--',post.url]
     args=[sys.executable,'-m','gallery_dl','--config-ignore','--directory',str(folder),'--range','1-30']
+    if post.platform=='twitter' and options.mode=='video':
+        args+=['-o','extractor.twitter.videos=true']
     if post.platform=='instagram':
         args+=['-o','extractor.instagram.order-files=asc','-o','extractor.instagram.videos=merged','-o','extractor.instagram.max-posts=1','-f','{num:03d}_{media_id}.{extension}']
     return args+['--',post.url]
@@ -112,7 +123,7 @@ def run(cmd):
 def natural_key(path):
     return tuple((0,int(x)) if x.isdigit() else (1,x.casefold()) for x in re.split(r'(\d+)',str(path)))
 
-def collect(post: Post, runner=run, options=Options()):
+def collect(post: Post, runner=run, options=Options(), video_fallback=False):
     ffmpeg=has_ffmpeg()
     if options.mode=='mp3' and not ffmpeg:
         raise DownloadError('MP3 için FFmpeg ve FFprobe kurulmalı ve PATH üzerinden erişilebilir olmalı.')
@@ -124,7 +135,7 @@ def collect(post: Post, runner=run, options=Options()):
     try:
         timed_out=False
         failures=[]
-        for engine in order(post,options):
+        for engine in order(post,options,video_fallback):
             folder=root/engine; folder.mkdir()
             try: status=runner(command(engine,post,folder,options,ffmpeg))
             except subprocess.TimeoutExpired:
@@ -148,7 +159,7 @@ def collect(post: Post, runner=run, options=Options()):
             if len(files)>MAX_FILES or sum(p.stat().st_size for p in files)>MAX_BYTES:
                 raise DownloadError(f'Çıktı sınırı aşıldı: {MAX_MIB} MiB veya {MAX_FILES} dosya.')
             return root,files
-        for reason in ('rate_limit','access','unavailable','installation','redirect','missing_media','network','size'):
+        for reason in ('rate_limit','access','unavailable','installation','redirect','missing_media','network','size','format','filter'):
             if reason in failures: raise DownloadError(ERROR_MESSAGES[reason])
         if timed_out:
             raise DownloadError('İndirme zaman aşımına uğradı. Daha sonra tekrar dene.')
@@ -172,3 +183,4 @@ def download(post: Post, runner=run, options=Options()):
     except BaseException:
         shutil.rmtree(root,ignore_errors=True)
         raise
+
