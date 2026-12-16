@@ -1,5 +1,6 @@
 """Local creator API. Never expose this development server to the internet."""
 import json
+import gc
 import logging
 import re
 import time
@@ -21,6 +22,7 @@ from platforms import detect
 from prepared import PreparedStore
 from main import download_router
 from cloud_translation import cloud_configured, cloud_model, openai_batch, CloudTranslationError
+from local_translation import PROFILES, local_status, ensure_ready, local_batch, unload, LocalTranslationError
 from engine import collect, Options, DownloadError, EngineFailure, classify_error, TIMEOUT_SECONDS, run as run_engine
 
 app = FastAPI(title="AllSave Creator PC test", docs_url=None, redoc_url=None, openapi_url=None)
@@ -638,8 +640,10 @@ def contextual_rows(segments,duration,source,target,manual=(),batch_translate=No
     rows=[]
     batch_translate=batch_translate or contextual_batch
     offset=0
+    started=time.monotonic()
     while offset<len(valid):
-        report(stage,100*offset/max(1,len(valid)))
+        eta=(time.monotonic()-started)*(len(valid)-offset)/offset if offset else None
+        report(stage,100*offset/max(1,len(valid)),eta)
         stop=offset
         chars=0
         while stop<len(valid) and stop-offset<batch_size:
@@ -691,9 +695,24 @@ def cloud_rows(segments,duration,source,target,manual=()):
                            batch_translate=openai_batch,batch_size=48,context_size=8,
                            max_chars=9000,stage="Bulut AI ile altyazı çevriliyor")
 
+def selfhost_rows(segments,duration,source,target,manual,profile):
+    ensure_ready(profile)
+    # On the 16 GB test PC, don't retain Whisper and a 7B model simultaneously.
+    model.cache_clear()
+    gc.collect()
+    try:
+        return contextual_rows(segments,duration,source,target,manual,
+            batch_translate=lambda payload: local_batch(payload,profile),
+            batch_size=12,context_size=4,max_chars=1800,
+            stage="Sunucuda Hy-MT3 ile altyazı çevriliyor")
+    finally:
+        unload(profile)
+
+
 @app.get("/api/translation-engines")
 def translation_engines():
-    return {"cloud_configured":cloud_configured(),"cloud_model":cloud_model()}
+    return {"cloud_configured":cloud_configured(),"cloud_model":cloud_model(),
+            "local":local_status()}
 
 def read_speech_wav(path):
     """FFmpeg provides mono 16-bit 16 kHz PCM; bypass PyAV's version-dependent API."""
@@ -796,12 +815,18 @@ class TranslateCaptions(BaseModel):
     preserve_names: bool = True
     translation_engine: str = "classic"
     cloud_consent: bool = False
+    local_profile: str = "quality"
 
 @app.post("/api/translate-captions")
 def translate_captions(body:TranslateCaptions):
     """Translate a previously recognized/edited transcript without ASR or FFmpeg."""
-    if not re.fullmatch(r"[a-z]{2,3}",body.source) or body.target not in {"en","tr"} or body.source==body.target or body.translation_engine not in {"classic","context","cloud"}:
+    if not re.fullmatch(r"[a-z]{2,3}",body.source) or body.target not in {"en","tr"} or body.source==body.target or body.translation_engine not in {"classic","context","cloud","selfhost"}:
         raise HTTPException(400,"Geçersiz çeviri dili veya motoru.")
+    if body.translation_engine=="selfhost":
+        if body.local_profile not in PROFILES:
+            raise HTTPException(400,"Geçersiz yerel model seçimi.")
+        if sum(len(c.text) for c in body.segments)>40000:
+            raise HTTPException(413,"Yerel AI için tek seferde en fazla 40.000 karakterlik transkript işlenebilir.")
     if body.translation_engine=="context" and {body.source,body.target}!={"en","tr"}:
         raise HTTPException(400,"Bağlamlı çeviri şimdilik Türkçe ve İngilizce arasında destekleniyor.")
     if body.translation_engine=="cloud":
@@ -820,15 +845,20 @@ def translate_captions(body:TranslateCaptions):
             report("Çeviri modeli hazırlanıyor")
             if body.translation_engine=="cloud":
                 rows=cloud_rows(body.segments,body.duration,body.source,body.target,manual)
+            elif body.translation_engine=="selfhost":
+                rows=selfhost_rows(body.segments,body.duration,body.source,body.target,manual,body.local_profile)
             elif body.translation_engine=="context":
                 rows=contextual_rows(body.segments,body.duration,body.source,body.target,manual)
             else:
                 translator=(english_turkish_model() if (body.source,body.target)==("en","tr") else local_translation_model(body.source,body.target))
                 if translator is None:raise RuntimeError("Translation model unavailable")
                 rows=classic_rows(body.segments,body.duration,translator,manual,body.preserve_names,body.source,body.target,True)
-        except CloudTranslationError as exc:
+        except (CloudTranslationError,LocalTranslationError) as exc:
             raise HTTPException(503,str(exc)) from None
         except Exception as exc:
+            if body.translation_engine=="selfhost":
+                logger.warning("Local translation validation failed: %s",type(exc).__name__)
+                raise HTTPException(503,"Yerel AI çevirisi doğrulanamadı. Orijinal metin korundu; tekrar deneyebilirsin.") from None
             if body.translation_engine=="cloud":
                 # No raw provider response or transcript in logs.
                 logger.warning("Cloud translation validation failed: %s",type(exc).__name__)
