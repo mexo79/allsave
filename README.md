@@ -10,6 +10,9 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 - Kabul testleri: ilk açılış ve tekrar açılışta pano izni yok; başka uygulamadan link kopyalama sonrası sistem Yapıştır eylemi; paylaşım menüsünden link alma; geçersiz link reddi. iPhone üzerinde gerçek cihaz testi yapılmadan tamamlandı sayılmaz.
 - Apple dokümantasyonu: https://developer.apple.com/documentation/uikit/uipastecontrol ve https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/Share.html
 
+## Birleşik PC test sürümü
+`start-creator.bat` ile http://127.0.0.1:8766 üzerinde iki mod açılır. Standart kullanıcı video/fotoğraf indirme arayüzüne, İçerik üretici altyazı ve video düzenleme arayüzüne gider. CR, kullanıcı adı ve açıklama kopyalama yalnızca içerik üretici arayüzündedir. X video içe aktarma standart açık medya motorunu ve yt-dlp alternatifini kullanır. Ayrıntılar ve yerel sınırlamalar: [CREATOR-PC.md](CREATOR-PC.md). Aşağıdaki 8765 başlatma komutu yalnızca eski bağımsız indirme prototipi içindir.
+
 ## Windows'ta başlatma
 1. Python 3.11 veya daha yeni sürümünü python.org üzerinden yükle. Python Launcher (py) seçeneği açık olsun.
 2. Depoyu Git ile klonla ve VS Code ile aç.
@@ -115,3 +118,4 @@ Kaynaklar: https://github.com/yt-dlp/yt-dlp ve https://github.com/mikf/gallery-d
 ## iOS öncelikli geliştirme
 Mobil kapsam: Instagram, TikTok, X / Twitter ve Facebook. YouTube iOS sürümünden çıkarıldı; mevcut yerel web prototipi değişmedi. Gelecekteki mobil API de aynı platform listesini doğrulamalı.
 İlk yerel iOS prototipi ve Windows başlatma adımları: [mobile/README.md](mobile/README.md). Web sürümü korunur; sosyal medya indirme yetkileri, gerçek cihaz ve App Store testleri tamamlanmadan yayın yapılmaz.
+
