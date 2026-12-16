@@ -28,7 +28,11 @@ class UnifiedTests(unittest.TestCase):
         self.assertNotIn('id="copyDescription"', standard.text)
         self.assertIn('id="copyCredit"', root.text)
         self.assertIn('id="copyCaption"', root.text)
-        self.assertIn('id="generate"', root.text)
+        self.assertNotIn('id="generate"', root.text)
+        for tool in ('importLink','audio','cover','trim','progressPanel'):
+            self.assertIn('id="'+tool+'"', root.text)
+        self.assertNotIn('/api/translation-engines', root.text)
+        self.assertNotIn('Hy-MT3', root.text)
         self.assertEqual(self.client.get('/api/health').status_code, 200)
         self.assertEqual(self.client.post('/api/detect', json={'url':X}).json()['platform'], 'twitter')
 
