@@ -1,4 +1,4 @@
-name: Core and API tests
+name: AllSave regression tests
 on:
   push:
   pull_request:
@@ -15,5 +15,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install FFmpeg for real media checks
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m unittest discover -s tests -v
+      - run: python -m unittest discover -s creator_tests -v
+      - run: node --test creator_tests/mobile.test.js creator_tests/progress_ui.test.js

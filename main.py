@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import asynccontextmanager
 import shutil, threading, re
 from typing import Literal
 from fastapi import APIRouter, FastAPI, HTTPException, Request
@@ -8,9 +9,17 @@ from pydantic import BaseModel, Field
 from platforms import detect
 from metadata import inspect_post
 from engine import download, collect, DownloadError, Options, has_ffmpeg, IMAGES, MAX_MIB, TIMEOUT_SECONDS
-from prepared import PreparedStore
+from prepared import PreparedStore, ManagedFileResponse
+from progress import media_runner, progress_status, report, track_job
 
-app=FastAPI(title='AllSave local prototype',docs_url=None,redoc_url=None,openapi_url=None)
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        prepared.close()
+
+app=FastAPI(lifespan=lifespan,title='AllSave local prototype',docs_url=None,redoc_url=None,openapi_url=None)
 download_router=APIRouter()
 slot=threading.BoundedSemaphore(1)
 preview_slot=threading.BoundedSemaphore(2)
@@ -34,7 +43,7 @@ async def local_only(request: Request, call_next):
     attachment_read=(request.method in {'GET','HEAD'} and re.fullmatch(r'/api/prepared/[A-Za-z0-9_-]{32}/[1-9][0-9]*',request.url.path))
     if origin and origin not in {'http://127.0.0.1:8765','http://localhost:8765'} and not (origin=='null' and attachment_read):
         return JSONResponse({'detail':'İstek kaynağı reddedildi.'},status_code=403)
-    return await call_next(request)
+    return await track_job(request, call_next)
 
 def parse(url):
     try: return detect(url)
@@ -43,9 +52,15 @@ def parse(url):
 @app.get('/')
 def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
+download_router.add_api_route('/api/progress/{key}', progress_status, methods=['GET'])
+
+@download_router.get('/links.js')
+def links_js():
+    return FileResponse(Path(__file__).parent/'mobile'/'links.js', media_type='text/javascript', headers={'Cache-Control':'no-cache'})
+
 @download_router.get('/api/health')
 def health():
-    return {'version':'0.10.3','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
+    return {'version':'0.11.0','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
 
 @download_router.post('/api/detect')
 def identify(body:Link):
@@ -72,8 +87,10 @@ def prepare(body:Download):
     root=None
     try:
         if post.platform=='instagram':
-            with instagram_lock: root,files=collect(post,options=options)
-        else: root,files=collect(post,options=options)
+            report('Instagram ön izlemesinin tamamlanması bekleniyor')
+            with instagram_lock: root,files=collect(post,runner=media_runner,options=options,video_fallback=True)
+        else: root,files=collect(post,runner=media_runner,options=options,video_fallback=True)
+        report("Dosyalar doğrulanıyor")
         result=prepared.add(root,files,post.platform)
         root=None
         return result
@@ -92,12 +109,12 @@ def prepared_file(token:str,index:int,preview:bool=False):
         prepared.release(token)
         raise HTTPException(404,'Geçici dosya artık mevcut değil. Medyaları yeniden hazırla.')
     suffix=path.suffix.lower()
-    if preview and suffix not in IMAGES:
+    if preview and suffix not in IMAGES|{'.mp4','.webm','.mov','.m4v'}:
         prepared.release(token)
         raise HTTPException(400,'Bu dosya için görsel ön izleme yok.')
     image_types={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.gif':'image/gif','.avif':'image/avif'}
     media_types={**image_types,'.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime','.m4v':'video/mp4','.mp3':'audio/mpeg','.m4a':'audio/mp4','.ogg':'audio/ogg'}
-    return FileResponse(path,filename=name,media_type=media_types.get(suffix,'application/octet-stream'),content_disposition_type='inline' if preview else 'attachment',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'},background=BackgroundTask(prepared.release,token))
+    return ManagedFileResponse(path,filename=name,media_type=media_types.get(suffix,'application/octet-stream'),content_disposition_type='inline' if preview else 'attachment',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'},background=BackgroundTask(prepared.release,token))
 
 @download_router.delete('/api/prepared/{token}')
 def discard_prepared(token:str):
@@ -124,7 +141,7 @@ def get_media(body:Download):
     def cleanup():
         try: shutil.rmtree(root,ignore_errors=True)
         finally: slot.release()
-    return FileResponse(file,filename=name,background=BackgroundTask(cleanup))
+    return ManagedFileResponse(file,filename=name,background=BackgroundTask(cleanup))
 
 
 app.include_router(download_router)

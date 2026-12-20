@@ -17,10 +17,12 @@ def handle(value):
     return value
 
 def from_url(post):
+    if post.platform == 'instagram' and post.username:
+        return handle(post.username)
     parts=urlsplit(post.url).path.strip('/').split('/')
     if post.platform=='tiktok' and parts[0].startswith('@') and post.kind!='short':
         return handle(parts[0])
-    if post.platform=='twitter' and len(parts)>=3 and parts[1]=='status' and parts[0]!='i':
+    if post.platform=='twitter' and len(parts)>=3 and parts[1]=='status' and parts[0].lower()!='i':
         return handle(parts[0])
     return None
 
@@ -137,7 +139,7 @@ def inspect_post(post:Post, runner=fetch_json):
         if result['username_source']=='metadata' and result['description'] and result['thumbnail']:break
     # A successful video preview may contain only a display name. Read the
     # matching public post's attribution without fetching media again.
-    if post.platform=='instagram' and resolved.kind=='video' and result['metadata_available'] and not result['username']:
+    if post.platform=='instagram' and resolved.kind=='video' and result['metadata_available'] and result['username_source']!='metadata':
         extra=runner([sys.executable,'-m','public_ig','--metadata-only','--',resolved.url])
         if isinstance(extra,dict):
             uid=handle(extra.get('username'))

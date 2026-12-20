@@ -2,15 +2,25 @@
   "expo": {
     "name": "AllSave",
     "slug": "allsave",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.allsave.mobile",
       "supportsTablet": true
     },
     "android": {
       "package": "com.allsave.mobile"
-    }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Seçtiğin fotoğraf ve videoları AllSave’de ön izlemek ve paylaşmak için erişim gerekiyor.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ]
   }
 }

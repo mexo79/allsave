@@ -8,13 +8,14 @@ if not exist .venv\Scripts\python.exe (
   py -3 -m venv .venv
   if errorlevel 1 goto fail
 )
-.venv\Scripts\python.exe -m pip install -r requirements-creator.txt
+.venv\Scripts\python.exe -c "import fastapi, uvicorn, yt_dlp, gallery_dl, python_multipart; import creator_api" >nul 2>nul
+if errorlevel 1 (
+  .venv\Scripts\python.exe -m pip install -r requirements-creator.txt
+  if errorlevel 1 goto fail
+)
+.venv\Scripts\python.exe run_local.py
 if errorlevel 1 goto fail
-.venv\Scripts\python.exe -m pip install --upgrade "yt-dlp[default]" gallery-dl
-if errorlevel 1 goto fail
-start "" http://127.0.0.1:8766
-.venv\Scripts\python.exe -m uvicorn creator_api:app --host 127.0.0.1 --port 8766
-goto fail
+exit /b 0
 :missing
 echo FFmpeg and FFprobe must be installed and on PATH.
 :fail

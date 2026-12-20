@@ -1,10 +1,24 @@
-# AllSave v0.10.3 — yerel geliştirme prototipi
+# AllSave v0.11.0 — PC ve mobil prototipleri
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
-## Mobil uygulama — pano ve paylaşım kuralları (planlanan)
+## Hızlı başlangıç
+
+- **Windows** için Python 3.11+, FFmpeg ve FFprobe gerekli. `start-creator.bat` ile iki modu aç. İlk kurulumda internet gerekir. Sonraki açılışlarda paketler mevcutsa kurulum tekrarlanmaz. İndirme motorlarını güncellemek için `update-engines.bat` kullan.
+- **iPhone** için [Expo prototipinin kurulumuna](mobile/README.md) bak. Bu sürümde Fotoğraflar ve Dosyalar’dan medya seçilebilir. Sosyal bağlantıları açma ve paylaşma mevcut. Bağlantıdan medya indirme, kırpma ve ses çıkarma şu an PC sürümünde.
+- Sunucuyu yalnızca kendi bilgisayarında çalıştır. Uygulama tarayıcı oturumu boyunca dosyaları yerel geçici klasörde tutar. Hazırlanan her oturum en fazla 15 dakika geçerlidir. Etkin dosya aktarımlarının tamamlanması beklenir.
+
+## v0.11.0 yenilikleri
+
+- Standart modda video ön izleme, seçilen dosyaların toplam boyutu ve işlem aşamaları. Yüzde ve tahmini kalan süre yalnızca motor veri sağladığında gösterilir.
+- Üretici modunda zaman aralığıyla video ön izleme, sessiz video uyarısı ve kullanıcı adı ile açıklamayı elle düzenleme. Kaynak video, aynı oturum içindeki her dışa aktarmada tekrar kopyalanmaz.
+- Tarayıcıyla uyumsuz video için geçici MP4 ön izleme hazırlanır. Kırpma ve ses çıkarma orijinal kaynaktan yapılır. Tam uzunluktaki uyumlu H.264/AAC videolar ve AAC → M4A akışları yeniden kodlanmadan aktarılabilir. Kısmi kırpma için kare hassasiyetini korumak amacıyla video yeniden kodlanır.
+- Mobilde tek seferde en fazla 30 görsel veya video Fotoğraflar’dan alınabilir. İçerik üreticisi modunda ön izlemedeki video karesi JPG olarak listeye eklenebilir. Liste kalıcı değildir.
+- Testler için `python -m pip install -r requirements-dev.txt`, ardından `python -m unittest discover -s tests -v`, `python -m unittest discover -s creator_tests -v` ve `node --test creator_tests/mobile.test.js creator_tests/progress_ui.test.js` komutlarını çalıştır. FFmpeg ve FFprobe kurulu değilse medya testleri atlanır.
+
+## Mobil uygulama — pano ve paylaşım
 - Uygulama açılışında, ön plana dönüşünde veya arka planda pano okunmaz. Pano yoklaması ve otomatik yapıştırma yoktur.
-- iOS 16+ için sistemin UIPasteControl bileşeni veya metin alanının yerleşik Yapıştır eylemi kullanılacak. Kullanıcının doğrudan yapıştırma eylemiyle sistem onay penceresini tetiklememek hedeflenir; UIPasteboard.general.string ile otomatik okuma yapılmaz.
+- iOS 16+ için sistemin UIPasteControl bileşeni veya metin alanının yerleşik Yapıştır eylemi kullanılır. Kullanıcının doğrudan yapıştırma eylemiyle sistem onay penceresini tetiklememek hedeflenir; UIPasteboard.general.string ile otomatik okuma yapılmaz.
 - iOS Share Extension ve Android paylaşım hedefi ile desteklenen tekil gönderi URL'leri doğrudan alınabilecek. Yalnızca kullanıcının paylaştığı içerik işlenir.
 - Paylaşım/yapıştırma ile alınan URL normal doğrulama akışına girer. İndirme ancak kullanıcının eylemiyle başlar.
 - Kabul testleri: ilk açılış ve tekrar açılışta pano izni yok; başka uygulamadan link kopyalama sonrası sistem Yapıştır eylemi; paylaşım menüsünden link alma; geçersiz link reddi. iPhone üzerinde gerçek cihaz testi yapılmadan tamamlandı sayılmaz.
@@ -13,12 +27,12 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 ## Birleşik PC test sürümü
 `start-creator.bat` ile http://127.0.0.1:8766 üzerinde iki mod açılır. Standart kullanıcı video/fotoğraf indirme arayüzüne, İçerik üretici video, ses ve kapak araçlarına gider. CR, kullanıcı adı ve açıklama kopyalama yalnızca içerik üretici arayüzündedir. X video içe aktarma standart açık medya motorunu ve yt-dlp alternatifini kullanır. Ayrıntılar ve yerel sınırlamalar: [CREATOR-PC.md](CREATOR-PC.md). Aşağıdaki 8765 başlatma komutu yalnızca eski bağımsız indirme prototipi içindir.
 
-## Windows'ta başlatma
+## Eski bağımsız indirme sürümünü başlatma
 1. Python 3.11 veya daha yeni sürümünü python.org üzerinden yükle. Python Launcher (py) seçeneği açık olsun.
 2. Depoyu Git ile klonla ve VS Code ile aç.
 3. start-windows.bat dosyasını çalıştır. İnternet bağlantısı gerekir; Python paketleri kurulacaktır.
 4. Tarayıcıda http://127.0.0.1:8765 açılır. Sayfa açılmazsa terminalde Uvicorn'un başladığını gördükten sonra yenile.
-5. İzinli bir gönderi linkini yapıştır; platform algılanınca Medyaları hazırla'ya bas. Bu işlemle indirme hakkını veya iznini beyan etmiş olursun.
+5. İzinli bir gönderi linkini yapıştır; platform algılanınca İndir’e bas. Bu işlemle indirme hakkını veya iznini beyan etmiş olursun.
 6. Sunucuyu kapatmak için terminalde Ctrl+C.
 
 FFmpeg ayrıca kurulursa ve PATH'e eklenirse yt-dlp'nin ayrı ses/video parçalarını birleştirmesi mümkün olur. FFmpeg otomatik kurulmuyor. Paketleri güncellemek için sanal ortamın Python yorumlayıcısıyla pip install -U "yt-dlp[default]" gallery-dl çalıştır.

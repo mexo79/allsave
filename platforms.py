@@ -8,6 +8,7 @@ class Post:
     platform: str
     url: str
     kind: str
+    username: str | None = None
 
 HOSTS = {
     'youtube': {'youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtu.be'},
@@ -19,7 +20,7 @@ HOSTS = {
 
 def detect(raw: str) -> Post:
     raw = raw.strip()
-    if not raw or len(raw) > 2048 or any(c.isspace() or ord(c)<32 for c in raw) or '\\' in raw:
+    if not raw or len(raw) > 2048 or raw.count('://') > 1 or any(c.isspace() or ord(c)<32 for c in raw) or '\\' in raw:
         raise ValueError('Geçerli bir gönderi linki gir.')
     if '://' not in raw: raw = 'https://' + raw
     try:
@@ -35,6 +36,7 @@ def detect(raw: str) -> Post:
     query = parse_qs(u.query)
     kept = {}
     kind = None
+    username = None
     if platform == 'youtube':
         video_id=None
         if host=='youtu.be':
@@ -51,6 +53,8 @@ def detect(raw: str) -> Post:
         host='www.instagram.com'
         m = re.fullmatch(r'/(?:(?!share/)[A-Za-z0-9_.]+/)?(p|reel|reels|tv)/([A-Za-z0-9_-]+)', path)
         if m:
+            if path.count('/') == 3:
+                username = path.split('/')[1]
             kind = 'video' if m[1] != 'p' else 'post'
             path='/'+('reel' if m[1]=='reels' else m[1])+'/'+m[2]+'/'
         elif re.fullmatch(r'/share/(?:reel/|p/)?[A-Za-z0-9_-]+',path):
@@ -70,9 +74,9 @@ def detect(raw: str) -> Post:
         elif path in ('/watch','/video.php','/photo.php','/photo','/permalink.php','/story.php'):
             for key in ('v','fbid','story_fbid','id'):
                 val=query.get(key, [''])[0]
-                if re.fullmatch(r'[A-Za-z0-9_-]+',val): kept[key]=val
+                if len(query.get(key,[])) == 1 and re.fullmatch(r'[0-9]+' if key=='v' else r'[A-Za-z0-9_-]+',val): kept[key]=val
             if path in ('/watch','/video.php') and 'v' in kept: kind='video'
             elif path in ('/photo.php','/photo') and 'fbid' in kept: kind='photo'
             elif path in ('/permalink.php','/story.php') and 'story_fbid' in kept: kind='post'
     if not kind: raise ValueError('Tek bir gönderi, video veya desteklenen kısa paylaşım linki gir. Profil ve hikâye adresleri bu sürümde yok.')
-    return Post(platform, urlunsplit(('https',host,path,urlencode(kept),'')),kind)
+    return Post(platform, urlunsplit(('https',host,path,urlencode(kept),'')),kind,username)

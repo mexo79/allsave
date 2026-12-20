@@ -5,49 +5,12 @@ import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
 
-const hosts={
-  'instagram.com':'Instagram','www.instagram.com':'Instagram','m.instagram.com':'Instagram',
-  'tiktok.com':'TikTok','www.tiktok.com':'TikTok','m.tiktok.com':'TikTok','vm.tiktok.com':'TikTok','vt.tiktok.com':'TikTok',
-  'x.com':'X / Twitter','www.x.com':'X / Twitter','twitter.com':'X / Twitter','www.twitter.com':'X / Twitter','mobile.twitter.com':'X / Twitter',
-  'facebook.com':'Facebook','www.facebook.com':'Facebook','m.facebook.com':'Facebook','fb.watch':'Facebook',
-};
-const credits={'Instagram':'instagram','TikTok':'tiktok','X / Twitter':'twitter','Facebook':'facebook'};
-function detect(raw){
-  const value=raw.trim();
-  if(!value||value.length>2048||/[\s\\]/.test(value))return null;
-  try{
-    const u=new URL(value.includes('://')?value:'https://'+value);
-    const platform=Object.prototype.hasOwnProperty.call(hosts,u.hostname.toLowerCase())?hosts[u.hostname.toLowerCase()]:null;
-    if(!platform||u.protocol!=='https:'||u.username||u.password||u.port)return null;
-    const path=u.pathname;
-    let username=null;
-    if(platform==='Instagram'){
-      if(!/^\/(?:[A-Za-z0-9_.]+\/)?(?:p|reel|reels|tv)\/[\w-]+\/?$/.test(path)&&!/^\/share\/(?:(?:reel|p)\/)?[\w-]+\/?$/.test(path))return null;
-    }else if(platform==='TikTok'){
-      const m=path.match(/^\/@([\w.-]+)\/(?:video|photo)\/\d+\/?$/);
-      if(m)username=m[1];
-      else if(!(/^\/[\w-]+\/?$/.test(path)&&['vm.tiktok.com','vt.tiktok.com'].includes(u.hostname))&&!/^\/t\/[\w-]+\/?$/.test(path))return null;
-    }else if(platform==='X / Twitter'){
-      const m=path.match(/^\/([A-Za-z0-9_]+)\/status\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/);
-      if(m&&m[1]!=='i')username=m[1];else if(!/^\/i\/(?:web\/)?status\/\d+\/?$/.test(path))return null;
-    }else if(platform==='Facebook'){
-      if(!(u.hostname==='fb.watch'&&/^\/[\w-]+\/?$/.test(path))&&!/^\/(?:reels?\/\d+|share\/(?:(?:r|v|p)\/)?[\w-]+|(?:[\w.-]+\/)?(?:videos|posts)\/[\w-]+)\/?$/.test(path)&&!(path.replace(/\/$/,'')==='/watch'&&/^\d+$/.test(u.searchParams.get('v')||'')))return null;
-    }
-    return {platform,username,url:u.href};
-  }catch{return null;}
-}
-function pastedText(raw){
-  const text=raw.trim();
-  if(detect(text))return text;
-  const urls=text.match(/https?:\/\/[^\s<>"“”]+/gi)||[];
-  if(urls.length!==1)return text;
-  const url=urls[0].replace(/[.,;!?)\]}]+$/,'');
-  return detect(url)?url:text;
-}
-function creditFor(post,manual){
-  const name=post?.username||manual.trim().replace(/^@/,'');
-  return post&&/^[A-Za-z0-9_.-]{1,100}$/.test(name)?'cr : @'+name+' ('+credits[post.platform]+' user)':'';
-}
+import * as ImagePicker from 'expo-image-picker';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+const { detect, pastedText, creditFor, withCredit } = require('./links');
+const { mergeMedia } = require('./media');
+
 const light={bg:'#F4F4FA',card:'#FFFFFF',ink:'#1B1930',muted:'#605E75',line:'#D9D9E6',active:'#5534C9',accent:'#5030BB',soft:'#EFEBFF',ok:'#126348',error:'#A12A42',track:'#E6E6F0'};
 const night={bg:'#101017',card:'#1D1E29',ink:'#FAF9FF',muted:'#C1BFD3',line:'#484858',active:'#6241CC',accent:'#C7B9FF',soft:'#342B53',ok:'#85E7BE',error:'#FFACB5',track:'#292937'};
 const Theme=React.createContext(light);
@@ -68,16 +31,45 @@ function Field(props){
     style={[s.input,{borderColor:focus?c.accent:c.line,color:c.ink,backgroundColor:c.bg},props.multiline&&s.multiline]}
     {...props}/>;
 }
+function LocalVideo({item,creator,perform,disabled,tell,addCover}){
+  const c=React.useContext(Theme);
+  const player=useVideoPlayer(item.uri);
+  const [error,setError]=useState(false);
+  React.useEffect(()=>{
+    const sync=()=>setError(player.status==='error');
+    const listener=player.addListener('statusChange',sync);
+    sync();
+    return ()=>listener.remove();
+  },[player]);
+  function cover(){
+    perform('cover',async()=>{
+      player.pause();
+      if(player.status!=='readyToPlay'||!(player.duration>0))return tell('Önce videonun yüklenmesini bekle.',true);
+      const time=Math.max(0,Math.min(player.currentTime,player.duration-.04));
+      const [frame]=await player.generateThumbnailsAsync([time]);
+      if(!frame)throw Error();
+      const image=await ImageManipulator.manipulate(frame).renderAsync();
+      const {uri}=await image.saveAsync({format:SaveFormat.JPEG,compress:1});
+      addCover({uri,name:'kapak-'+Math.round(time*1000)+'.jpg',mimeType:'image/jpeg'});
+    },'Bu kare alınamadı. Videoyu farklı bir noktada durdurup tekrar dene.');
+  }
+  if(error)return <Text style={[s.note,{color:c.error}]}>Bu videonun ön izlemesi açılamadı. Dosyayı yine paylaşabilirsin.</Text>;
+  return <>
+    <VideoView player={player} style={s.preview} nativeControls contentFit="contain"/>
+    {creator&&<Action title="Bu kareyi kapak olarak ekle" disabled={disabled} onPress={cover}/>}
+  </>;
+}
 function Home(){
   const dark=useColorScheme()==='dark',c=dark?night:light;
   const {width,fontScale}=useWindowDimensions();
   const stack=width/fontScale<345;
   const [creator,setCreator]=useState(false);
   const [link,setLink]=useState(''),[manual,setManual]=useState(''),[caption,setCaption]=useState('');
+  const [preview,setPreview]=useState(null);
   const [files,setFiles]=useState([]),[removed,setRemoved]=useState(null);
   const [busy,setBusy]=useState(''),[status,setStatus]=useState(null);
   const scroll=React.useRef(null),lock=React.useRef(false);
-  const post=detect(link),name=post?.username||manual.trim().replace(/^@/,'');
+  const post=detect(link),name=manual.trim()?manual.trim().replace(/^@/,''):post?.username;
   const cr=creditFor(post,manual),description=caption.trim();
   const ink={color:c.ink},note=[s.note,{color:c.muted}],card=[s.card,{backgroundColor:c.card,borderColor:c.line}];
   const row=[s.row,stack&&s.column];
@@ -86,13 +78,13 @@ function Home(){
     if(Platform.OS==='ios')AccessibilityInfo.announceForAccessibility(text);
   }
   function changeLink(value){
-    const next=value.length>link.length+1?pastedText(value):value;
+    const next=value.length>1?pastedText(value):value;
     if(next.trim()!==link.trim()){setCaption('');setManual('')}
     setLink(next);setStatus(null);
   }
   function switchMode(next){
     if(next===creator)return;
-    Keyboard.dismiss();setStatus(null);setCreator(next);scroll.current?.scrollTo({y:0,animated:false});
+    Keyboard.dismiss();setPreview(null);setStatus(null);setCreator(next);scroll.current?.scrollTo({y:0,animated:false});
   }
   async function perform(key,work,failure){
     if(lock.current)return;
@@ -109,15 +101,25 @@ function Home(){
   function openPost(){
     if(post)perform('open',()=>Linking.openURL(post.url),'Gönderi açılamadı. Bağlantıyı kontrol et.');
   }
-  function pick(){
-    perform('pick',async()=>{
-      const result=await DocumentPicker.getDocumentAsync({type:['image/*','video/*'],multiple:true,copyToCacheDirectory:true});
-      if(result.canceled)return;
-      const additions=(result.assets||[]).filter(f=>f.uri);
-      if(!additions.length)throw Error();
-      setFiles(old=>[...additions,...old]);setRemoved(null);
-      tell(additions.length+' dosya eklendi.');
-    },'Dosya açılamadı. Başka bir fotoğraf veya video seç.');
+  function addMedia(assets){
+    const result=mergeMedia(files,assets);
+    if(result.added){setFiles(result.files);setRemoved(null)}
+    const notes=[];
+    if(result.added)notes.push(result.added+' dosya eklendi.');
+    if(result.duplicates)notes.push(result.duplicates+' dosya zaten listede.');
+    if(result.invalid)notes.push(result.invalid+' dosya boş veya desteklenmiyor.');
+    tell(notes.join(' ')||'Dosya seçilmedi.',!result.added&&!!result.invalid);
+  }
+  function pick(library=false){
+    perform(library?'photos':'pick',async()=>{
+      const result=library
+        ?await ImagePicker.launchImageLibraryAsync({
+          mediaTypes:['images','videos'],allowsMultipleSelection:true,
+          orderedSelection:true,selectionLimit:30,quality:1,allowsEditing:false
+        })
+        :await DocumentPicker.getDocumentAsync({type:['image/*','video/*'],multiple:true,copyToCacheDirectory:true});
+      if(!result.canceled)addMedia(result.assets);
+    },library?'Fotoğraflar açılamadı. Erişim iznini kontrol et veya Dosyalar’dan seç.':'Dosya açılamadı. Başka bir fotoğraf veya video seç.');
   }
   function share(f,index){
     perform('share'+index,async()=>{
@@ -126,6 +128,7 @@ function Home(){
     },'Paylaşım açılamadı. Dosyayı yeniden seç.');
   }
   function remove(index){
+    if(index===null||files[index]?.uri===preview)setPreview(null);
     setRemoved(files);setFiles(index===null?[]:files.filter((_,i)=>i!==index));
     tell(index===null?'Liste temizlendi.':'Dosya listeden çıkarıldı.');
   }
@@ -176,36 +179,41 @@ function Home(){
         </View>
         {creator&&post&&<View style={card}>
           <Text accessibilityRole="header" style={[s.heading,ink]}>Gönderi bilgileri</Text>
-          {!post.username&&<>
             <Text style={[s.label,ink]}>Kullanıcı adı</Text>
-            <Field accessibilityLabel="Kullanıcı adı" value={manual} placeholder="@kullanıcı" onChangeText={v=>{setManual(v);setStatus(null)}}/>
+            <Field accessibilityLabel="Kullanıcı adı" value={manual} placeholder={post.username?'@'+post.username:'@kullanıcı'} editable={!disabled} onChangeText={v=>{setManual(v);setStatus(null)}}/>
             {!!manual.trim()&&!cr&&<Text style={[s.note,{color:c.error}]}>Kullanıcı adında boşluk veya geçersiz karakter var.</Text>}
-          </>}
           {!!cr&&<><Text selectable style={[s.body,ink]}>{cr}</Text>
-            <View style={row}><Action style={!stack&&s.flex} title="CR kopyala" onPress={()=>copy(cr,'CR')}/>
-              <Action style={!stack&&s.flex} title="@Adı kopyala" onPress={()=>copy('@'+name,'Kullanıcı adı')}/></View></>}
+            <View style={row}><Action style={!stack&&s.flex} title="CR kopyala" disabled={disabled} onPress={()=>copy(cr,'CR')}/>
+              <Action style={!stack&&s.flex} title="@Adı kopyala" disabled={disabled} onPress={()=>copy('@'+name,'Kullanıcı adı')}/></View></>}
           <Text style={[s.label,ink]}>Açıklama</Text>
-          <Field multiline accessibilityLabel="Gönderi açıklaması" value={caption} placeholder="Açıklamayı yaz veya yapıştır" onChangeText={v=>{setCaption(v);setStatus(null)}}/>
-          <Action primary title={cr?'Açıklama + CR kopyala':'Açıklamayı kopyala'} disabled={!description} onPress={()=>copy(description+(cr?'\n\n'+cr:''),cr?'Açıklama ve CR':'Açıklama')}/>
-          {!!cr&&!!description&&<Action title="Sadece açıklamayı kopyala" onPress={()=>copy(description,'Açıklama')}/>}
+          <Field multiline editable={!disabled} accessibilityLabel="Gönderi açıklaması" value={caption} placeholder="Açıklamayı yaz veya yapıştır" onChangeText={v=>{setCaption(v);setStatus(null)}}/>
+          <Action primary title={cr?'Açıklama + CR kopyala':'Açıklamayı kopyala'} disabled={disabled||!description} onPress={()=>copy(withCredit(description,cr),cr?'Açıklama ve CR':'Açıklama')}/>
+          {!!cr&&!!description&&<Action title="Sadece açıklamayı kopyala" disabled={disabled} onPress={()=>copy(description,'Açıklama')}/>}
         </View>}
         <View style={card}>
           <Text accessibilityRole="header" style={[s.heading,ink]}>Medya dosyaları</Text>
           {!files.length&&<Text style={note}>Fotoğraf veya video seçip paylaş ya da Dosyalar’a kaydet.</Text>}
-          <Action title={busy==='pick'?'Dosyalar açılıyor':files.length?'Dosya ekle':'Fotoğraf veya video seç'} working={busy==='pick'} disabled={disabled} primary={!!post} onPress={pick}/>
-          {removed&&<Action title="Listeden kaldırmayı geri al" disabled={disabled} onPress={()=>{setFiles(removed);setRemoved(null);tell('Liste geri yüklendi.')}}/>}
-          {files.map((f,i)=><View key={f.uri+i} style={[s.file,{borderTopColor:c.line}]}>
+          <View style={row}>
+            <Action style={!stack&&s.flex} title="Fotoğraflar" label="Fotoğraflar’dan video veya görsel seç" working={busy==='photos'} disabled={disabled} primary onPress={()=>pick(true)}/>
+            <Action style={!stack&&s.flex} title="Dosyalar" label="Dosyalar’dan video veya görsel seç" working={busy==='pick'} disabled={disabled} onPress={()=>pick(false)}/>
+          </View>
+          {removed&&<Action title="Listeden kaldırmayı geri al" disabled={disabled} onPress={()=>{setPreview(null);setFiles(removed);setRemoved(null);tell('Liste geri yüklendi.')}}/>}
+          {files.map((f,i)=><View key={f.uri} style={[s.file,{borderTopColor:c.line}]}>
             <View style={s.row}>
-              {f.mimeType?.startsWith('image/')?<Image source={{uri:f.uri}} style={s.thumb}/>:<View style={[s.thumb,{backgroundColor:c.soft}]}><Text style={{color:c.accent}}>▶</Text></View>}
+              {f.kind==='image'?<Image source={{uri:f.uri}} style={s.thumb}/>:<View style={[s.thumb,{backgroundColor:c.soft}]}><Text style={{color:c.accent}}>▶</Text></View>}
               <View style={s.flex}><Text numberOfLines={2} style={[s.label,ink]}>{f.name}</Text>
                 {typeof f.size==='number'&&<Text style={note}>{(f.size/1048576).toFixed(2)} MB</Text>}</View>
             </View>
+            <Action title={preview===f.uri?'Ön izlemeyi kapat':'Ön izle'} disabled={disabled} onPress={()=>setPreview(preview===f.uri?null:f.uri)}/>
+            {preview===f.uri&&(f.kind==='video'
+              ?<LocalVideo item={f} creator={creator} perform={perform} disabled={disabled} tell={tell} addCover={asset=>addMedia([asset])}/>
+              :<Image style={s.preview} source={{uri:f.uri}} resizeMode="contain" onError={()=>tell('Görsel açılamadı.',true)}/>)}
             <View style={row}><Action title="Paylaş" label={f.name+' dosyasını paylaş'} primary style={!stack&&s.flex} working={busy==='share'+i} disabled={disabled} onPress={()=>share(f,i)}/>
               <Action title="Kaldır" label={f.name+' dosyasını listeden kaldır'} disabled={disabled} onPress={()=>remove(i)}/></View>
           </View>)}
           {files.length>1&&<Action title="Listeyi temizle" disabled={disabled} onPress={()=>remove(null)}/>}
         </View>
-        <Text style={note}>Bu ön sürümde sosyal medya bağlantılarından indirme henüz açık değil.</Text>
+        <Text style={note}>Bağlantıları açabilir veya paylaşabilirsin. Bu sürümde yalnızca cihazdan seçtiğin dosyalar işlenir.</Text>
       </View>
       </ScrollView>
       {!!status&&<Pressable accessibilityRole="button" accessibilityHint="Bildirimi kapatır" onPress={()=>setStatus(null)} style={[s.status,{backgroundColor:c.card,borderColor:c.line}]}>
@@ -233,6 +241,7 @@ const s=StyleSheet.create({
  multiline:{minHeight:104,maxHeight:172,textAlignVertical:'top'},
  action:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,paddingHorizontal:10,paddingVertical:12,minHeight:48,borderRadius:13},
  buttonText:{fontSize:15,fontWeight:'600',textAlign:'center',flexShrink:1},
+ preview:{width:'100%',height:264,borderRadius:12,backgroundColor:'#111119'},
  file:{borderTopWidth:1,paddingTop:16,gap:12},thumb:{width:52,height:52,borderRadius:12,alignItems:'center',justifyContent:'center'},
  status:{margin:12,padding:14,minHeight:50,borderRadius:14,borderWidth:1,flexDirection:'row',alignItems:'center',gap:10},
  dim:{opacity:.5},down:{opacity:.72}

@@ -43,9 +43,9 @@ class OptionTests(unittest.TestCase):
     def test_quality(self):
         post=detect('https://www.instagram.com/reel/ABC')
         args=command('yt_dlp',post,Path('out'),Options('video','720'),True)
-        self.assertEqual(args[args.index('-f')+1],'bv[height<=720]+ba/b[height<=720]')
+        self.assertEqual(args[args.index('-f')+1],'bv[height<=720]+ba/b[height<=720]/bv[height<=720]')
         args=command('yt_dlp',post,Path('out'),Options('video','720'),False)
-        self.assertEqual(args[args.index('-f')+1],'b[height<=720]')
+        self.assertEqual(args[args.index('-f')+1],'b[height<=720]/bv[height<=720]')
     def test_mp3(self):
         args=command('yt_dlp',detect('https://x.com/u/status/1'),Path('out'),Options('mp3'),True)
         self.assertIn('-x',args);self.assertIn('mp3',args)

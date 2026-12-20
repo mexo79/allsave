@@ -27,14 +27,15 @@ def classify_error(message):
     s=message.casefold()
     m=re.search(r'allsave_public_ig:(access|rate_limit|unavailable|redirect|missing_media|network|size|unsupported)\b',s)
     if m:return m[1]
-    if any(x in s for x in ('429','too many requests','rate limit','rate-limit','please wait a few minutes')): return 'rate_limit'
+    if re.search(r'\b429\b',s) or any(x in s for x in ('too many requests','rate limit','rate-limit','please wait a few minutes')): return 'rate_limit'
     if any(x in s for x in ('redirect to login','accounts/login','login required','login is required','requires login','log in to','sign in to','authentication required','private account','private content','cookies required')): return 'access'
-    if any(x in s for x in ('404','not found','unavailable','does not exist','deleted')): return 'unavailable'
-    if any(x in s for x in ('401','unauthorized','403','forbidden','access denied')): return 'access'
+    if re.search(r'\b(?:401|403)\b',s) or any(x in s for x in ('unauthorized','forbidden','access denied')): return 'access'
+    if any(x in s for x in ('connection timed out','network is unreachable','temporary failure in name resolution','getaddrinfo failed','connection refused','unable to connect to proxy','read timed out')): return 'network'
     if any(x in s for x in ('no module named','unrecognized arguments','unknown option')): return 'installation'
     if 'requested format is not available' in s or 'no video formats found' in s: return 'format'
     if 'does not pass filter' in s or 'does not match filter' in s: return 'filter'
     if 'filesize is larger' in s or 'max-filesize' in s: return 'size'
+    if re.search(r'\b404\b',s) or any(x in s for x in ('not found','unavailable','does not exist','deleted')): return 'unavailable'
     return 'unknown'
 
 ERROR_MESSAGES={
@@ -43,7 +44,7 @@ ERROR_MESSAGES={
     'unavailable':'Gönderi bulunamadı veya artık erişilebilir değil.',
     'redirect':'Instagram herkese açık gönderi adresini başka bir sayfaya yönlendirdi. Erişim sağlanamadı.',
     'missing_media':'Instagram herkese açık sayfada tam medya listesini sunmadı. Albüm eksik indirilmeyecek.',
-    'network':'Instagram sayfasına veya medya sunucusuna erişilemedi.',
+    'network':'Platforma ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene.',
     'size':'Dosya boyutu sınırı aşıldı.',
     'format':'Gönderide kullanılabilir video akışı bulunamadı.',
     'filter':'Video süre veya canlı yayın koşullarına uymuyor.',
@@ -93,10 +94,11 @@ def command(engine, post, folder, options=Options(), ffmpeg=None):
             args+=['-f','ba/b','-x','--audio-format','mp3','--audio-quality','0']
         elif options.mode=='video':
             cap='' if options.quality=='best' else '[height<='+options.quality+']'
-            fmt=('bv'+cap+'+ba/' if ffmpeg else '')+'b'+cap
+            # A silent clip has no combined stream or audio track.
+            fmt=('bv'+cap+'+ba/' if ffmpeg else '')+'b'+cap+'/bv'+cap
             args+=['-f',fmt]
         elif not ffmpeg:
-            args+=['-f','b']
+            args+=['-f','b/bv']
         return args+['--',post.url]
     args=[sys.executable,'-m','gallery_dl','--config-ignore','--directory',str(folder),'--range','1-30']
     if post.platform=='twitter' and options.mode=='video':
@@ -145,7 +147,7 @@ def collect(post: Post, runner=run, options=Options(), video_fallback=False):
             except EngineFailure as e:
                 failures.append(e.reason)
                 logger.info('%s returned %s for %s',engine,e.reason,post.platform)
-                if e.reason in {'access','rate_limit'}: break
+                if e.reason in {'access','rate_limit','size'}: break
                 continue
             except OSError:
                 failures.append('installation')

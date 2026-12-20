@@ -20,7 +20,7 @@ class YouTubeTests(unittest.TestCase):
         self.assertEqual(order(p),('yt_dlp',))
         args=command('yt_dlp',p,Path('out'),Options('video','2160'),True)
         self.assertEqual(args[args.index('--max-filesize')+1],str(MAX_BYTES))
-        self.assertEqual(args[args.index('-f')+1],'bv[height<=2160]+ba/b[height<=2160]')
+        self.assertEqual(args[args.index('-f')+1],'bv[height<=2160]+ba/b[height<=2160]/bv[height<=2160]')
         self.assertIn('--match-filter',args)
     def test_config(self):
         with patch.dict(os.environ,{'ALLSAVE_TEST':'4096'}):
@@ -30,7 +30,7 @@ class YouTubeTests(unittest.TestCase):
     def test_metadata(self):
         p=detect('https://youtu.be/AbCdEf123_-')
         r=inspect_post(p,lambda cmd:{'uploader_id':'@example','channel_id':'UC123abc','description':'Description','thumbnail':'https://i.ytimg.com/vi/AbCdEf123_-/hqdefault.jpg'})
-        self.assertEqual(r['via'],'via : @example (youtube user)')
+        self.assertEqual(r['via'],'cr : @example (youtube user)')
         self.assertEqual(r['description'],'Description')
         self.assertTrue(r['thumbnail'])
         self.assertIsNone(normalize_yt(p,{'channel_id':'UC123abc','uploader':'Example'})['username'])
