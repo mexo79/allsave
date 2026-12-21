@@ -1,4 +1,4 @@
-# AllSave iOS — 0.3.1 prototype
+# AllSave iOS — 0.3.2 prototype
 
 This is a React Native / Expo native app starter, not a web wrapper.
 On Windows install Node.js LTS. From the repository root run:
@@ -18,6 +18,8 @@ The SDK 58 Snack preview maps `storage.js` to `mobile/snack/storage.js`. Snack f
 ## Device downloads
 
 Tap **İndir** to fetch a permitted post. The phone reads the original platform page, then downloads supported photo or video files from the platform's media hosts. No PC address or third-party downloader is needed. For TikTok the parser looks for an explicit download address, or the images of a photo post. Instagram requires data for the exact post. X and Facebook require a matching public page with a direct media URL. Private posts, unavailable files, sign-in pages, JavaScript-only pages and some short links will not work. The app does not sign in to social networks.
+
+For a TikTok video, a failed native transfer can retry a second explicit download URL from the same post or request small byte ranges from the original media URL. HTTP access denials and rate limits stop the transfer. Partial downloads are removed. Errors distinguish page access, transfer, verification and local storage. Neither media URLs nor raw native errors are displayed.
 
 Each request is limited to 30 files and 200 MiB in total. The app checks the downloaded file header before adding it to the temporary list. To keep a file, tap **Fotoğraflar’a kaydet** to grant add-only access, or use **Dosyalar’a kaydet veya paylaş**. The Photos permission is requested only after choosing to save. Existing files can still be imported separately.
 

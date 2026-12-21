@@ -18,7 +18,7 @@ function detect(raw) {
     const u = new URL(address);
     const platform = Object.keys(hosts).find(p => hosts[p].includes(u.hostname));
     if (!platform || u.protocol !== 'https:' || u.username || u.password || u.port) return null;
-    const path = u.pathname.replace(/\/$/, '');
+    const path = u.pathname.replace(/\/$/, '').replace(/^\/%40(?=[\w.-]+\/(?:video|photo)\/\d+$)/i,'/@');
     let username = null;
     if (platform === 'Instagram') {
       const m = path.match(/^\/(?:(?!share\/)([\w.]+)\/)?(?:p|reel|reels|tv)\/[\w-]+$/);

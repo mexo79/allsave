@@ -275,3 +275,101 @@ test('iPhone host adapter routes progress, validates bytes and detaches on succe
     assert.equal(listener,null);
   }
 });
+
+test('TikTok handles 19-digit IDs, a leading dot, escaped handles and listed download mirrors',()=>{
+  const id='7111111111111111123';
+  const link='https://www.tiktok.com/@.demo/video/'+id;
+  const backup='https://v19.tiktokcdn.com/file.mp4?x=1&y=2';
+  const obj={id,video:{download_addr:{url_list:[clip,clip,'https://other.invalid/a',backup.replace('&','&amp;')]}}};
+  const data=page(obj).replace('"'+id+'"',id);
+  assert.equal(detect(link).username,'.demo');
+  const t=parsePost(link,link.replace('@','%40'),data);
+  assert.deepEqual(t.items,[{kind:'video',url:clip,alternate:backup}]);
+  assert.throws(()=>parsePost(link,link,data.replace(id,'7111111111111111124')));
+  assert.throws(()=>parsePost(link,link,page({...obj,item_control:{can_download:false}})),/kapalı/);
+  assert.throws(()=>parsePost(link,link,page({...obj,video:{playAddr:clip}})));
+  const large='<script>'+' '.repeat(500000)+'</script>'+data;
+  assert.equal(parsePost(link,link,large).items[0].url,clip);
+});
+test('a broken download URL can use a second official TikTok URL without keeping partial bytes',async()=>{
+  const mirror='https://v19.tiktokcdn.com/file.mp4',calls=[];
+  const api=runtime((url,dest,options,disk)=>{
+    calls.push(url);
+    if(url===clip){
+      disk.set(dest.uri,Buffer.alloc(17));
+      options.onProgress({bytesWritten:17,totalBytes:1024});
+      throw Error('response has status 410');
+    }
+    assert.equal(disk.size,0);
+    disk.set(dest.uri,Buffer.from('....ftypisom'.padEnd(80)));
+  },page({video:{downloadAddr:{urlList:[clip,mirror]}}}));
+  const {assets}=await downloadPost(short,api);
+  assert.deepEqual(calls,[clip,mirror]);
+  assert.equal(assets[0].size,80);
+  assert.equal(api.disk.size,1);
+});
+function rangeRuntime(problem=''){
+  const ctl=new AbortController(),seen=[];
+  const api=runtime((url,dest,options,disk)=>{
+    disk.set(dest.uri,Buffer.alloc(10));
+    throw Error(problem==='status'?'response has status 403':'transport disconnected');
+  });
+  const total=4*1024*1024+126;
+  api.File.prototype.write=async function(value,{append}){
+    const part=Buffer.from(value);
+    if(!append)assert.equal(this.exists,false);
+    api.disk.set(this.uri,append?Buffer.concat([api.disk.get(this.uri),part]):part);
+  };
+  api.request=async(url,options)=>{
+    if(url===short)return response();
+    assert.equal(url,clip);
+    assert.equal(options.credentials,'omit');
+    const [,first,last]=options.headers.Range.match(/^bytes=(\d+)-(\d+)$/).map(Number);
+    seen.push(first);
+    if(first)assert.equal(options.headers['If-Range'],'"v1"');
+    const end=Math.min(last,total-1);
+    const headers={'content-range':'bytes '+first+'-'+end+'/'+total,etag:'"v1"'};
+    if(first&&problem==='offset')headers['content-range']='bytes 0-'+end+'/'+total;
+    if(first&&problem==='changed')headers.etag='"v2"';
+    if(first&&problem==='abort')ctl.abort();
+    if(problem==='oversize')headers['content-range']='bytes 0-'+end+'/'+(MAX_BYTES+1);
+    return {ok:true,status:206,url:problem==='foreign'?'https://example.org/media':clip,
+      headers:{get:k=>headers[k]},arrayBuffer:async()=>{
+        const part=new Uint8Array(end-first+1);
+        if(!first)part.set(Buffer.from('....ftypisom'));
+        return part.buffer;
+      }};
+  };
+  return {...api,seen,signal:ctl.signal,total};
+}
+test('fallback uses bounded HTTP chunks and validates the final video',async()=>{
+  const api=rangeRuntime();
+  const {assets}=await downloadPost(short,api);
+  assert.deepEqual(api.seen,[0,4*1024*1024]);
+  assert.equal(assets[0].size,api.total);
+  assert.equal(api.disk.size,1);
+  assert.equal(assets[0].mimeType,'video/mp4');
+});
+test('fallback stops on access denial, changed or malformed ranges, redirects, size or cancellation',async()=>{
+  for(const [problem,pattern] of Object.entries({
+    status:/403/,offset:/eksik/,changed:/değişti/,foreign:/yönlendirildi/,oversize:/200 MB/,abort:/iptal/
+  })){
+    const api=rangeRuntime(problem);
+    await assert.rejects(downloadPost(short,api),pattern);
+    if(problem==='status')assert.deepEqual(api.seen,[]);
+    assert.equal(api.disk.size,0);
+  }
+});
+test('network, HTTP and storage failures are distinct and never reveal signed URLs',async()=>{
+  const api=runtime(()=>{throw Error('ENOSPC '+clip)});
+  await assert.rejects(downloadPost(short,api),/boş alan/);
+  await assert.rejects(downloadPost(short,{...api,request:async()=>{throw Error('network '+clip)}}),
+    e=>e.message.includes('bağlanılamadı')&&!e.message.includes('sig'));
+  await assert.rejects(downloadPost(short,{...api,request:async()=>({ok:false,status:403})}),/gönderiye erişim vermedi \(403\)/);
+  const result=runtime((url,dest,opts,disk)=>{
+    disk.set(dest.uri,Buffer.from('....ftypisom'.padEnd(64)));
+    dest.open=()=>{throw Error('iOS open error')};
+  });
+  await assert.rejects(downloadPost(short,result),/cihazda okunamadı/);
+  assert.equal(result.disk.size,0);
+});
