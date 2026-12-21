@@ -153,7 +153,7 @@ video{display:block;background:#10101a;width:100%;max-height:54vh;min-height:180
 <input id="handleEdit" autocomplete="off" placeholder="@kullanıcı" spellcheck="false">
 <label for="captionEdit">Açıklama</label>
 <textarea id="captionEdit" rows="3" placeholder="Açıklamayı ekle veya düzenle"></textarea><div class="row" id="creditRow" hidden><code id="creditText"></code><button id="copyCredit">CR kopyala</button><button id="copyHandle">@user kopyala</button></div><div id="captionRow" hidden><div class="row"><button id="copyCaption">Açıklamayı kopyala</button><button id="copyCaptionCredit">Açıklama + CR kopyala</button></div></div><small aria-live="polite" id="metaCopyNotice" role="status"></small></div></div></div></div>
-<div id="progressPanel" class="card" hidden><div class="row"><span id="progressStage" role="status" aria-live="polite">İşlem başlatılıyor</span><strong id="progressPercent"></strong></div><div id="progressBar" role="progressbar" aria-label="Geçerli aşamanın ilerlemesi" aria-valuemin="0" aria-valuemax="100" data-indeterminate="true" data-state="active"><div id="progressFill"></div></div><div class="row"><small id="progressDetails">Geçen: 0 sn</small><small id="progressEta">Kalan süre hesaplanıyor</small></div></div><div id="notice" class="notice" role="status" aria-live="polite"></div></section>
+<div id="progressPanel" class="card" hidden><div class="row"><span id="progressStage" role="status" aria-live="polite">İşlem başlatılıyor</span><strong id="progressPercent"></strong></div><div id="progressBar" role="progressbar" aria-label="Geçerli aşamanın ilerlemesi" aria-valuemin="0" aria-valuemax="100" data-indeterminate="true" data-state="active"><div id="progressFill"></div></div><div class="row"><small id="progressDetails">Geçen: 0 sn</small><small id="progressEta">Kalan süre hesaplanıyor</small><button type="button" id="cancelImport" hidden>İptal et</button></div></div><div id="notice" class="notice" role="status" aria-live="polite"></div></section>
 </main><script src="/links.js"></script><script>
 'use strict';
 const $=id=>document.getElementById(id),video=$('video');
@@ -200,7 +200,10 @@ async function pollProgress(id){
     const controller=new AbortController();pollAbort=controller;
     try{
         const r=await fetch('/api/progress/'+id,{cache:'no-store',signal:controller.signal});
-        if(r.ok){const p=await r.json();if(jobId===id&&!transfer&&!controller.signal.aborted)setPhase(p.stage,p.percent,p.eta)}
+        if(r.ok){const p=await r.json();if(jobId===id&&!transfer&&!controller.signal.aborted){
+            setPhase(p.stage,p.percent,p.eta);
+            if(p.cancelable===false)$('cancelImport').hidden=true;
+        }}
     }catch{}
     finally{
         if(pollAbort===controller)pollAbort=null;
@@ -214,8 +217,9 @@ function beginProgress(label){
     setPhase(label);elapsed();clockTimer=setInterval(elapsed,1000);
     const id=jobId;pollTimer=setTimeout(()=>pollProgress(id),750);
 }
-function beginTransfer(label){transfer=true;stopPolling();setPhase(label)}
+function beginTransfer(label){$('cancelImport').hidden=true;transfer=true;stopPolling();setPhase(label)}
 function endProgress(ok){
+    $('cancelImport').hidden=true;
     const duration=(Date.now()-jobStart)/1000;stopPolling();clearInterval(clockTimer);clockTimer=null;
     $('progressBar').dataset.state=ok?'done':'failed';
     if(ok){setPhase('Tamamlandı',100,0);textIfChanged('progressEta','İşlem tamamlandı')}
@@ -237,6 +241,18 @@ async function readTransfer(r,label='Sonuç aktarılıyor'){
     if(total>0)setPhase(label,100,0);
     return new Blob(chunks,{type:r.headers.get('Content-Type')||'application/octet-stream'});
 }
+$('cancelImport').onclick=async()=>{
+    const id=jobId;
+    if(!id||transfer)return;
+    const button=$('cancelImport');
+    button.disabled=true;button.textContent='İptal ediliyor…';
+    try{
+        const r=await fetch('/api/progress/'+id,{method:'DELETE'});
+        if(!r.ok)throw Error();
+    }catch{
+        if(id===jobId){button.disabled=false;button.textContent='İptal et'}
+    }
+};
 async function request(path,body,json=false){
     const headers={'X-AllSave-Job':jobId};
     if(json)headers['Content-Type']='application/json';
@@ -360,7 +376,8 @@ async function openEditor(chosen,link){
     if(busy)return;
     busy=true;controls();message('');
     beginProgress(link?'Video bağlantıdan alınıyor':'Video kontrol ediliyor');
-    let ok=false,pendingToken=null;
+    $('cancelImport').hidden=!link;$('cancelImport').disabled=false;$('cancelImport').textContent='İptal et';
+    let ok=false,pendingToken=null,cancelled=false;
     try{
         const body=new FormData();
         if(chosen)body.append('file',chosen);
@@ -394,15 +411,21 @@ async function openEditor(chosen,link){
             else message('Ön izleme süresi doldu. Dışa aktarırken seçtiğin orijinal dosya kullanılacak.');
         },result.expires_in*1000);
         mediaInfo.until=Date.now()+result.expires_in*1000;
-    }catch(e){releaseSource(pendingToken);message(e.message||'Video alınamadı.',true)}
-    finally{endProgress(ok);busy=false;controls()}
+    }catch(e){
+        releaseSource(pendingToken);cancelled=e.message?.includes('iptal edildi');
+        message(e.message||'Video alınamadı.',!cancelled);
+    }finally{endProgress(ok);if(cancelled)$('progressPanel').hidden=true;busy=false;controls()}
 }
 $('importLink').onclick=()=>{
     describeLink();const link=$('link').value.trim();
     if(!link){message('Önce bir video bağlantısı gir.',true);$('link').focus();return}
     openEditor(null,link);
 };
-window.addEventListener('pagehide',e=>{if(!e.persisted)releaseSource(sourceToken)});
+window.addEventListener('pagehide',e=>{
+    if(e.persisted)return;
+    if(jobId&&!$('cancelImport').hidden)fetch('/api/progress/'+jobId,{method:'DELETE',keepalive:true}).catch(()=>{});
+    releaseSource(sourceToken);
+});
 $('link').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('importLink').click()}};
 function mediaError(reason){
  clearVideo();releaseSource(sourceToken);sourceToken=null;file=null;

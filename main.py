@@ -10,7 +10,7 @@ from platforms import detect
 from metadata import inspect_post
 from engine import download, collect, DownloadError, Options, has_ffmpeg, IMAGES, MAX_MIB, TIMEOUT_SECONDS
 from prepared import PreparedStore, ManagedFileResponse
-from progress import media_runner, progress_status, report, track_job
+from progress import cancel_job, check_cancelled, media_lock, media_runner, progress_status, report, track_job
 
 @asynccontextmanager
 async def lifespan(app):
@@ -53,6 +53,7 @@ def parse(url):
 def index(): return FileResponse(Path(__file__).parent/'static'/'index.html')
 
 download_router.add_api_route('/api/progress/{key}', progress_status, methods=['GET'])
+download_router.add_api_route('/api/progress/{key}', cancel_job, methods=['DELETE'])
 
 @download_router.get('/links.js')
 def links_js():
@@ -60,12 +61,12 @@ def links_js():
 
 @download_router.get('/api/health')
 def health():
-    return {'version':'0.11.0','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
+    return {'version':'0.11.1','ffmpeg':has_ffmpeg(),'deno':bool(shutil.which('deno')),'max_mib':MAX_MIB,'timeout_seconds':TIMEOUT_SECONDS,'local_only':True}
 
 @download_router.post('/api/detect')
 def identify(body:Link):
     post=parse(body.url)
-    return {'platform':post.platform,'kind':post.kind,'url':post.url}
+    return {'platform':post.platform,'kind':post.kind,'url':post.url,'video_index':post.video_index}
 
 @download_router.post('/api/preview')
 def preview(body:Link):
@@ -88,8 +89,9 @@ def prepare(body:Download):
     try:
         if post.platform=='instagram':
             report('Instagram ön izlemesinin tamamlanması bekleniyor')
-            with instagram_lock: root,files=collect(post,runner=media_runner,options=options,video_fallback=True)
+            with media_lock(instagram_lock): root,files=collect(post,runner=media_runner,options=options,video_fallback=True)
         else: root,files=collect(post,runner=media_runner,options=options,video_fallback=True)
+        check_cancelled(seal=True)
         report("Dosyalar doğrulanıyor")
         result=prepared.add(root,files,post.platform)
         root=None

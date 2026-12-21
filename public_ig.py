@@ -31,7 +31,7 @@ def cdn(url):
 
 def fetch(url,accept):
     try:
-        return build_opener(ProxyHandler({}),NoRedirect()).open(Request(url,headers={'User-Agent':'AllSave/0.7','Accept':accept}),timeout=20)
+        return build_opener(ProxyHandler(),NoRedirect()).open(Request(url,headers={'User-Agent':'AllSave/0.7','Accept':accept}),timeout=8 if accept=='text/html' else 15)
     except HTTPError as e:
         code=e.code
         location=e.headers.get('Location','')

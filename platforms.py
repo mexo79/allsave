@@ -9,6 +9,14 @@ class Post:
     url: str
     kind: str
     username: str | None = None
+    video_index: int | None = None
+
+    def media_url(self, video_only=False):
+        # Keep the canonical post URL for metadata and "all", but don't drop a
+        # user's explicit /video/N choice when requesting a single X video.
+        if video_only and self.platform == "twitter" and self.video_index:
+            return f"{self.url}/video/{self.video_index}"
+        return self.url
 
 HOSTS = {
     'youtube': {'youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtu.be'},
@@ -37,6 +45,7 @@ def detect(raw: str) -> Post:
     kept = {}
     kind = None
     username = None
+    video_index = None
     if platform == 'youtube':
         video_id=None
         if host=='youtu.be':
@@ -65,6 +74,11 @@ def detect(raw: str) -> Post:
         elif (host in {'vm.tiktok.com','vt.tiktok.com'} and re.fullmatch(r'/[A-Za-z0-9_-]+',path)) or re.fullmatch(r'/t/[A-Za-z0-9_-]+',path): kind='short'
     elif platform == 'twitter':
         if re.fullmatch(r'/(?:[A-Za-z0-9_]+/status|i/web/status|i/status)/\d+(?:/(?:photo|video)/\d+)?',path):
+            selected = re.search(r'/video/(\d+)$',path)
+            if selected:
+                video_index=int(selected[1])
+                if not 1 <= video_index <= 30:
+                    raise ValueError('Geçersiz video sırası.')
             path = re.sub(r'/(?:photo|video)/\d+$','',path); kind='post'
     elif platform == 'facebook':
         if host=='fb.watch' and re.fullmatch(r'/[A-Za-z0-9_-]+',path): kind='short'
@@ -79,4 +93,4 @@ def detect(raw: str) -> Post:
             elif path in ('/photo.php','/photo') and 'fbid' in kept: kind='photo'
             elif path in ('/permalink.php','/story.php') and 'story_fbid' in kept: kind='post'
     if not kind: raise ValueError('Tek bir gönderi, video veya desteklenen kısa paylaşım linki gir. Profil ve hikâye adresleri bu sürümde yok.')
-    return Post(platform, urlunsplit(('https',host,path,urlencode(kept),'')),kind,username)
+    return Post(platform, urlunsplit(('https',host,path,urlencode(kept),'')),kind,username,video_index)

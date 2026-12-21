@@ -1,4 +1,4 @@
-# AllSave v0.11.0 — PC ve mobil prototipleri
+# AllSave v0.11.1 — PC ve mobil prototipleri
 
 Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI sunucusu ve mobil uyumlu basit web arayüzü. Yalnızca size ait veya indirme izniniz bulunan, erişim kısıtı olmayan medyalar için.
 
@@ -7,6 +7,13 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 - **Windows** için Python 3.11+, FFmpeg ve FFprobe gerekli. `start-creator.bat` ile iki modu aç. İlk kurulumda internet gerekir. Sonraki açılışlarda paketler mevcutsa kurulum tekrarlanmaz. İndirme motorlarını güncellemek için `update-engines.bat` kullan.
 - **iPhone** için [Expo prototipinin kurulumuna](mobile/README.md) bak. Bu sürümde Fotoğraflar ve Dosyalar’dan medya seçilebilir. Sosyal bağlantıları açma ve paylaşma mevcut. Bağlantıdan medya indirme, kırpma ve ses çıkarma şu an PC sürümünde.
 - Sunucuyu yalnızca kendi bilgisayarında çalıştır. Uygulama tarayıcı oturumu boyunca dosyaları yerel geçici klasörde tutar. Hazırlanan her oturum en fazla 15 dakika geçerlidir. Etkin dosya aktarımlarının tamamlanması beklenir.
+
+## v0.11.1 yenilikleri
+
+- Standart ve üretici modlarında bağlantıdan medya alırken **İptal et** düğmesi kullanılabilir. Bağlantı hatası kesinleşince aynı istek ikinci indirme motoruyla tekrarlanmaz.
+- Tarayıcıdan başlatılan indirmelerde 18 saniyede ilk veri gelmezse veya aktarım başladıktan sonra 45 saniye boyunca dosya boyutu değişmezse işlem durdurulur. Büyük dosyalar ilerleme sürdükçe genel süre sınırına kadar indirilebilir.
+- X bağlantısında `/video/2` gibi bir seçim varsa otomatik olarak o video istenir. Tüm gönderi için **Format ve kalite** menüsünden **Tüm medya** seçilebilir.
+- `start-creator.bat` ile açılışta 8766 portu doluysa uygulama başka bir boş yerel port seçer ve yeni sekmeyi açar.
 
 ## v0.11.0 yenilikleri
 

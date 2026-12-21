@@ -5,6 +5,7 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 from platforms import Post, detect
+from engine import EngineFailure, classify_error, gallery_options
 
 LABELS={'youtube':'youtube','instagram':'instagram','tiktok':'tiktok','twitter':'twitter','facebook':'facebook'}
 HANDLE=re.compile(r'[A-Za-z0-9_.]{1,100}')
@@ -103,15 +104,18 @@ def normalize_gallery(post,data):
 
 def fetch_json(cmd):
     try:
-        proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20,check=False)
+        proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=7,check=False)
+        reason=classify_error(proc.stderr[-65536:].decode('utf-8',errors='replace'))
+        if reason in {'proxy','rate_limit','access','network'} and (proc.returncode or cmd[2]=='gallery_dl'):
+            raise EngineFailure(reason)
         if proc.returncode or len(proc.stdout)>8*1024*1024: return None
         return json.loads(proc.stdout.decode('utf-8-sig'))
     except (OSError, subprocess.TimeoutExpired, ValueError): return None
 
 def inspect_post(post:Post, runner=fetch_json):
     result=record(post)
-    yt=[sys.executable,'-m','yt_dlp','--ignore-config','--skip-download','--dump-single-json','--no-playlist','--socket-timeout','8','--retries','0','--',post.url]
-    gal=[sys.executable,'-m','gallery_dl','--config-ignore','-j','--range','1-30','--',post.url]
+    yt=[sys.executable,'-m','yt_dlp','--ignore-config','--skip-download','--dump-single-json','--no-playlist','--socket-timeout','5','--extractor-retries','0','--retries','0','--',post.url]
+    gal=[sys.executable,'-m','gallery_dl',*gallery_options(post,preview=True),'-j','--range','1-30','--',post.url]
     engines=[(gal,normalize_gallery),(yt,normalize_yt)] if post.platform in {'instagram','twitter'} or post.kind=='photo' else [(yt,normalize_yt),(gal,normalize_gallery)]
     if post.platform=='youtube': engines=[(yt,normalize_yt)]
     if post.platform=='instagram' and post.kind in {'post','short'}:
@@ -122,8 +126,13 @@ def inspect_post(post:Post, runner=fetch_json):
     if post.platform=='instagram' and post.kind=='video': engines=[(yt,normalize_yt)]
     if post.platform=='instagram' and post.kind=='short' and '/share/reel/' in post.url: engines=[(yt,normalize_yt)]
     resolved=post
+    stopped=False
     for cmd,normalize in engines:
-        data=runner(cmd)
+        try:
+            data=runner(cmd)
+        except EngineFailure:
+            stopped=True
+            break
         if post.platform=='instagram' and post.kind=='short' and isinstance(data,dict):
             try:
                 candidate=detect(data.get('webpage_url') or '')
@@ -139,8 +148,11 @@ def inspect_post(post:Post, runner=fetch_json):
         if result['username_source']=='metadata' and result['description'] and result['thumbnail']:break
     # A successful video preview may contain only a display name. Read the
     # matching public post's attribution without fetching media again.
-    if post.platform=='instagram' and resolved.kind=='video' and result['metadata_available'] and result['username_source']!='metadata':
-        extra=runner([sys.executable,'-m','public_ig','--metadata-only','--',resolved.url])
+    if not stopped and post.platform=='instagram' and resolved.kind=='video' and result['metadata_available'] and result['username_source']!='metadata':
+        try:
+            extra=runner([sys.executable,'-m','public_ig','--metadata-only','--',resolved.url])
+        except EngineFailure:
+            extra=None
         if isinstance(extra,dict):
             uid=handle(extra.get('username'))
             if uid:

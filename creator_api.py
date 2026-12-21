@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from platforms import detect
 from prepared import PreparedStore, ManagedFileResponse
 from main import download_router, instagram_lock, prepared
-from progress import execute_reporting, media_runner, report, progress_id, track_job
+from progress import check_cancelled, execute_reporting, media_lock, media_runner, report, progress_id, track_job
 from engine import collect, Options, DownloadError, run as run_engine
 
 @asynccontextmanager
@@ -273,11 +273,12 @@ def import_link(body: ImportLink):
     keep = False
     try:
         try:
-            with instagram_lock if post.platform == "instagram" else nullcontext():
+            with media_lock(instagram_lock) if post.platform == "instagram" else nullcontext():
                 root, files = collect(post, runner=creator_runner, options=Options("video", "best"), video_fallback=True)
         except DownloadError as exc:
             logger.warning("Creator link import failed for %s: %s", post.platform, exc)
             raise HTTPException(422, str(exc)) from exc
+        check_cancelled(seal=True)
         if len(files) != 1:
             raise HTTPException(422, "Tek video içeren bir gönderi seç veya videoyu dosya olarak yükle.")
         result = prepare_editor(root, files[0])

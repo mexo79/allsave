@@ -1,5 +1,8 @@
 """In-memory progress snapshots for desktop jobs, without retaining source URLs."""
 from contextvars import ContextVar
+from contextlib import contextmanager
+import os
+import signal
 import math
 from pathlib import Path
 import re
@@ -11,7 +14,7 @@ import time
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
-from engine import classify_error, EngineFailure, TIMEOUT_SECONDS, run as run_engine
+from engine import engine_result, EngineFailure, TIMEOUT_SECONDS, run as run_engine
 
 # Each browser operation has its own random progress identifier. No URLs or media
 # data are retained in progress records. Percentages are per phase, not overall.
@@ -36,7 +39,99 @@ async def progress_status(key: str):
         state = progress_records.get(key)
         if state is None:
             raise HTTPException(404, "İşlem henüz başlamadı.")
-        return {k:v for k,v in state.items() if k not in {"updated","finished"}}
+        return {k:state[k] for k in ("stage","percent","eta","cancelable")}
+
+async def cancel_job(key: str):
+    # The browser supplies only its random job ID. It cannot address arbitrary PIDs.
+    with progress_lock:
+        state = progress_records.get(key)
+        if not state:
+            raise HTTPException(404, "İşlem bulunamadı.")
+        if state["finished"] or not state["cancelable"]:
+            raise HTTPException(409, "İşlem artık iptal edilemez.")
+        state.update(cancel_requested=True, stage="İptal ediliyor", percent=None, eta=None)
+    return {"ok":True}
+
+def check_cancelled(*, seal=False):
+    key = progress_id.get()
+    if not key:
+        return
+    with progress_lock:
+        state = progress_records.get(key)
+        if not state:
+            return
+        if state.get("cancel_requested"):
+            raise HTTPException(409, "İndirme iptal edildi.")
+        if seal:
+            state["cancelable"] = False
+
+@contextmanager
+def media_lock(lock):
+    while not lock.acquire(timeout=.2):
+        check_cancelled()
+    try:
+        check_cancelled()
+        yield
+    finally:
+        lock.release()
+
+# Separate a silent connection attempt from a large but active transfer.
+FIRST_BYTES_TIMEOUT = 18
+IDLE_TIMEOUT = 45
+
+class TransferWatch:
+    def __init__(self, args):
+        self.folder = None
+        self.engine = args[2] if len(args)>2 and args[1]=="-m" else None
+        if self.engine in {"gallery_dl","public_ig"} and "--directory" in args:
+            self.folder = Path(args[args.index("--directory")+1])
+        elif self.engine=="yt_dlp" and "-o" in args:
+            self.folder = Path(args[args.index("-o")+1]).parent
+        self.last_change = time.monotonic()
+        self.last_sample = None
+        self.last_bytes = 0
+        self.started = False
+
+    def tick(self):
+        check_cancelled()
+        if self.folder is None:
+            return
+        now = time.monotonic()
+        if self.last_sample is not None and now-self.last_sample < .5:
+            return
+        self.last_sample = now
+        # Include .part and intermediate files. A rename may happen during sampling.
+        try:
+            size = sum(p.stat().st_size for p in self.folder.rglob("*")
+                       if not p.is_symlink() and p.is_file())
+        except OSError:
+            size = self.last_bytes
+        if size != self.last_bytes:
+            self.started = True
+            self.last_bytes = size
+            self.last_change = now
+            if self.engine != "yt_dlp" and size:
+                report(f"Medya indiriliyor · {size/1048576:.2f} MB")
+        if now-self.last_change >= (IDLE_TIMEOUT if self.started else FIRST_BYTES_TIMEOUT):
+            raise EngineFailure("stalled")
+
+def stop_worker(process):
+    # Only stop the subprocess tree created for this operation (including FFmpeg).
+    if process.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+            subprocess.run([str(taskkill),"/PID",str(process.pid),"/T","/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    if process.poll() is None:
+        process.kill()
+    process.wait()
+
 
 def execute_reporting(args, cwd, timeout, on_line):
     """Read incremental machine output while preserving stderr for classification."""
@@ -44,8 +139,10 @@ def execute_reporting(args, cwd, timeout, on_line):
         outpath = Path(folder) / "stdout"
         with outpath.open("wb") as output, tempfile.TemporaryFile() as errors:
             start = time.monotonic()
+            watch = TransferWatch(args)
+            check_cancelled()
             with subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL,
-                                  stdout=output, stderr=errors) as process, outpath.open("rb") as reader:
+                                  stdout=output, stderr=errors, start_new_session=os.name!="nt") as process, outpath.open("rb") as reader:
                 pending = b""
                 try:
                     while True:
@@ -58,13 +155,12 @@ def execute_reporting(args, cwd, timeout, on_line):
                             for line in (pending + reader.read()).splitlines():
                                 on_line(line.decode("utf-8", errors="replace").strip())
                             break
+                        watch.tick()
                         if time.monotonic()-start > timeout:
                             raise subprocess.TimeoutExpired(args, timeout)
                         time.sleep(.2)
                 finally:
-                    if process.poll() is None:
-                        process.kill()
-                        process.wait()
+                    stop_worker(process)
                 errors.seek(0, 2)
                 errors.seek(max(0, errors.tell()-65536))
                 return process.returncode, errors.read().decode("utf-8", errors="replace")
@@ -86,7 +182,9 @@ async def track_job(request, call_next):
             if not finished:
                 return JSONResponse({"detail":"Çok fazla etkin işlem."}, status_code=429)
             del progress_records[min(finished, key=lambda k: progress_records[k]["updated"])]
-        progress_records[key] = {"finished": False, "stage": "İstek alınıyor", "percent": None, "eta": None, "updated": now}
+        progress_records[key] = {"finished": False, "stage": "İstek alınıyor", "percent": None,
+                                 "eta": None, "updated": now, "cancel_requested": False,
+                                 "cancelable": request.url.path in {"/api/prepare","/api/import-link"}}
     token = progress_id.set(key)
     try:
         response = await call_next(request)
@@ -98,16 +196,24 @@ async def track_job(request, call_next):
         raise
     finally:
         with progress_lock:
-            progress_records[key]["finished"] = True
+            state=progress_records[key]
+            state.update(finished=True,cancelable=False)
+            if state["cancel_requested"]:
+                state.update(stage="İndirme iptal edildi",percent=None,eta=None)
         progress_id.reset(token)
 
 
 def media_runner(args, fallback=run_engine):
-    """Publish measurable byte progress for yt-dlp, phase labels for the other engines."""
-    if not progress_id.get() or args[2] != "yt_dlp":
-        report("Gönderideki medya alınıyor")
+    """Use the runner with cancellation and transfer monitoring for browser jobs."""
+    check_cancelled()
+    if not progress_id.get():
         return fallback(args)
-    report("Gönderi bağlantısı analiz ediliyor")
+    if args[2] != "yt_dlp":
+        report("Gönderiye bağlanılıyor")
+        status, diagnostic = execute_reporting(args, Path(__file__).resolve().parent, TIMEOUT_SECONDS, lambda _:None)
+        check_cancelled()
+        return engine_result(args, status, diagnostic)
+    report("Video bağlantısı kontrol ediliyor")
     args = [arg for arg in args if arg != "--no-progress"]
     args[3:3] = ["--newline", "--progress", "--progress-template",
                  "download:ALLSAVE %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.eta)s",
@@ -130,8 +236,5 @@ def media_runner(args, fallback=run_engine):
             report("Medya akışı indiriliyor" if total else "Medya akışı indiriliyor (tahmini boyut)",
                    100*done/size if done is not None and size else None, eta)
     status, diagnostic = execute_reporting(args, Path(__file__).resolve().parent, TIMEOUT_SECONDS, on_line)
-    if status:
-        reason = classify_error(diagnostic)
-        if reason != "unknown":
-            raise EngineFailure(reason)
-    return status
+    check_cancelled()
+    return engine_result(args, status, diagnostic)
