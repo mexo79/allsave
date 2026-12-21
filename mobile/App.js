@@ -4,13 +4,11 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
-import { File, Paths } from 'expo-file-system';
-import * as MediaLibrary from 'expo-media-library';
-const { downloadPost, MediaError } = require('./download');
-
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+const { getStorage, getPhotos } = require('./storage');
+const { downloadPost, MediaError } = require('./download');
 const { detect, pastedText, creditFor, withCredit } = require('./links');
 const { mergeMedia } = require('./media');
 
@@ -81,7 +79,13 @@ function Home(){
     const keep=new Set([...files,...(removed||[])].map(f=>f.uri));
     for(const uri of owned.current){
       if(keep.has(uri))continue;
-      try{const f=new File(uri);if(f.exists)f.delete()}catch{}
+      try{
+        const storage=getStorage();
+        if(storage){
+          const f=new storage.File(uri);
+          if(f.exists)f.delete();
+        }
+      }catch{ /* The OS can purge cache files first. */ }
       owned.current.delete(uri);
     }
     setSaved(old=>old.some(uri=>!keep.has(uri))?old.filter(uri=>keep.has(uri)):old);
@@ -127,7 +131,9 @@ function Home(){
       active.current=controller;
       setPreview(null);
       try{
-        const data=await downloadPost(post.url,{File,Paths,request:fetch,
+        const storage=getStorage();
+        if(!storage)throw new MediaError('Dosya indirme bu ortamda kullanılamıyor. Bağlantıyı güncel Expo Go ile iPhone’da aç.');
+        const data=await downloadPost(post.url,{...storage,request:fetch,
           signal:controller.signal,onProgress:setTransfer});
         const result=mergeMedia(files,data.assets);
         if(!result.added)throw new MediaError('Gönderide desteklenen dosya bulunamadı.');
@@ -147,12 +153,17 @@ function Home(){
     const pending=items.filter(f=>!saved.includes(f.uri));
     if(!pending.length)return;
     perform('save',async()=>{
-      const permission=await MediaLibrary.requestPermissionsAsync(true);
+      const photos=getPhotos();
+      if(!photos){
+        if(pending.length===1)return openShare(pending[0]);
+        return tell('Fotoğraflar’a doğrudan erişilemiyor. Her dosyanın Paylaş düğmesinden kaydedebilirsin.',true);
+      }
+      const permission=await photos.requestAccess();
       if(!permission.granted)return tell('Fotoğraflar’a ekleme izni verilmedi. Paylaş menüsünden Dosyalar’a kaydedebilirsin.',true);
       let count=0;
       for(const f of pending){
         try{
-          await MediaLibrary.Asset.create(f.uri);
+          await photos.save(f.uri);
           count++;
           setSaved(old=>[...old,f.uri]);
         }catch{
@@ -182,11 +193,12 @@ function Home(){
       if(!result.canceled)addMedia(result.assets);
     },library?'Fotoğraflar açılamadı. Erişim iznini kontrol et veya Dosyalar’dan seç.':'Dosya açılamadı. Başka bir fotoğraf veya video seç.');
   }
+  async function openShare(f){
+    if(!await Sharing.isAvailableAsync())throw Error();
+    await Sharing.shareAsync(f.uri,{mimeType:f.mimeType,dialogTitle:'Paylaş veya kaydet'});
+  }
   function share(f,index){
-    perform('share'+index,async()=>{
-      if(!await Sharing.isAvailableAsync())throw Error();
-      await Sharing.shareAsync(f.uri,{mimeType:f.mimeType,dialogTitle:'Paylaş veya kaydet'});
-    },'Paylaşım açılamadı. Dosyayı yeniden seç.');
+    perform('share'+index,()=>openShare(f),'Paylaşım açılamadı. Dosyayı yeniden seç.');
   }
   function remove(index){
     if(index===null||files[index]?.uri===preview)setPreview(null);

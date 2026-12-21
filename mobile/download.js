@@ -16,6 +16,8 @@ function missing(platform){
   fail(platform+' bu gönderi için doğrudan dosya sunmadı. Gönderiyi açıp kaydetme seçeneklerini kontrol et.');
 }
 function allowedMedia(url,platform){
+  // Reject C0 characters before URL parsing can normalize them.
+  // eslint-disable-next-line no-control-regex
   if(typeof url!=='string'||url.length>8192||!/^https:\/\/[a-z0-9.-]+\//i.test(url)||/[\s\\\x00-\x1f]/.test(url))return false;
   try{
     const target=new URL(url);
@@ -239,7 +241,7 @@ async function downloadPost(input,{File,Paths,request,signal,onProgress=()=>{}})
     check();
     return {assets,username:parsed.username,caption:parsed.caption};
   }catch(e){
-    for(const file of staged){try{if(file.exists)file.delete()}catch{}}
+    for(const file of staged){try{if(file.exists)file.delete()}catch{ /* Preserve the original transfer error. */ }}
     check();
     if(e instanceof MediaError)throw e;
     fail('Dosya alınamadı. Bağlantını kontrol et veya gönderiyi uygulamasında aç.');

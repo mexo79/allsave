@@ -1,4 +1,4 @@
-# AllSave iOS — 0.3.0 prototype
+# AllSave iOS — 0.3.1 prototype
 
 This is a React Native / Expo native app starter, not a web wrapper.
 On Windows install Node.js LTS. From the repository root run:
@@ -8,6 +8,12 @@ powershell -ExecutionPolicy Bypass -File .\start-ios.ps1
 The script creates an SDK 58 blank Expo project in the ignored mobile-dev folder, installs SDK-compatible libraries and starts Metro on the local network. Install matching Expo Go on iPhone, use same Wi-Fi, sign into Expo account if required by current Expo Go, and scan QR. If SDK compatibility or local network access fails, follow official Expo device documentation. Edit the JavaScript files in mobile/ and relaunch the script to copy changes. No Apple credentials are required in this repository.
 
 Supported social platforms for the iOS project: Instagram, TikTok, X / Twitter and Facebook. YouTube links are not accepted. Any future mobile backend must enforce this same allowlist. The existing desktop web prototype is unchanged.
+
+## Expo Go preview on iPhone
+
+For a revision already on GitHub, run `node mobile/snack/launch.js <full-commit-sha>` and open the printed URL. Keep the My Device tab open and scan its QR code with the iPhone camera. Use a new tab and code for each revision.
+
+The SDK 58 Snack preview maps `storage.js` to `mobile/snack/storage.js`. Snack failed to resolve the file system package at launch on iPhone, even with the dependency listed. The preview now uses the Expo Go host's native file and photo modules on demand. Check this adapter again when updating the Expo SDK. The regular Metro project uses the installed SDK packages in `mobile/storage.js`. Neither path requests photo access on startup.
 
 ## Device downloads
 
@@ -24,7 +30,7 @@ Physical-device acceptance checks before release
 - Check native paste from each supported platform. Confirm there is no clipboard read on launch, foreground or mode switch.
 - Try a long caption and a corrected handle. Copy the caption with credit twice and check that the last line is not duplicated.
 - Import an image and a vertical video. Verify preview, JPEG cover, share, remove, undo, and light and dark themes. Try denied photo access.
-- Test on a physical iPhone with an SDK-compatible Expo environment and again in a signed build. Node tests only validate pure helpers and browser scripts. Username-based output naming is not planned.
+- Test on a physical iPhone with an SDK-compatible Expo environment and again in a signed build. Node tests cover parsing, browser scripts and simulated native transfers. Verify real device module availability, cancellation and saving on an iPhone. Username-based output naming is not planned.
 
 Current functionality: native paste control (never polls clipboard), URL validation and platform detection, CR and caption copying (editable username from supported link or manually entered), local image/video import and system share/save sheet. Local imported files are temporary; no persistent download history. The storage list is local and temporary. No video trimming, audio export, incoming share extension or App Store binary yet. TestFlight/EAS configuration is a starting point; bundle identifier is provisional and must be registered/changed if unavailable. Do not submit as a completed downloader. Confirm source permissions and complete the privacy policy, incoming share extension, signing and physical-device testing before submitting. Apple App Review 5.2.3 requires explicit authorization from third-party media sources. Do not expose the existing loopback-only web server publicly.
 

@@ -182,3 +182,96 @@ test('failed second asset cleans up the whole album and rate limits never fetch 
   await assert.rejects(downloadPost(short,{...api,request:async()=>({ok:false,status:429})}),/sınır/);
   assert.equal(requests,2);
 });
+
+const {previewUrl}=require('../mobile/snack/launch');
+test('iPhone preview can load all JS without optional Expo storage packages',()=>{
+  const hash='a'.repeat(40),url=new URL(previewUrl(hash));
+  const files=JSON.parse(url.searchParams.get('files'));
+  const packages=new Set(['react','react-native',...url.searchParams.get('dependencies').split(',')]);
+  assert.equal(url.searchParams.get('sdkVersion'),'58.0.0');
+  assert.equal(files['storage.js'].url.endsWith('/mobile/snack/storage.js'),true);
+  assert.ok(files['App.js']);
+  for(const pkg of ['expo-file-system','expo-media-library'])assert.ok(!packages.has(pkg));
+  for(const file of Object.values(files)){
+    const prefix='https://raw.githubusercontent.com/mexo79/allsave/'+hash+'/mobile/';
+    assert.ok(file.url.startsWith(prefix));
+    const code=fs.readFileSync(path.join(__dirname,'../mobile',file.url.slice(prefix.length)),'utf8');
+    for(const [,id] of code.matchAll(/(?:from\s+|require\(\s*|import\s*)['"]([^'"]+)['"]/g)){
+      assert.ok(id.startsWith('./')?files[id.slice(2)+'.js']:packages.has(id),id);
+    }
+  }
+});
+
+function previewStorage(modules){
+  const sandbox={module:{exports:{}}};
+  if(modules)sandbox.expo={modules};
+  const code=fs.readFileSync(path.join(__dirname,'../mobile/snack/storage.js'),'utf8');
+  require('node:vm').runInNewContext(code,sandbox);
+  return sandbox.module.exports;
+}
+
+test('preview startup, transfer and photo access are independent',async()=>{
+  assert.equal(previewStorage().getStorage(),null);
+  assert.equal(previewStorage({}).getPhotos(),null);
+  const calls=[];
+  const api=previewStorage({get ExpoMediaLibrary(){
+    calls.push('lookup');
+    return {
+      requestPermissionsAsync:async writeOnly=>{calls.push(writeOnly);return {granted:true}},
+      saveToLibraryAsync:async uri=>calls.push(uri),
+    };
+  }});
+  assert.equal(api.getStorage(),null);
+  assert.deepEqual(calls,[]);
+  const photos=api.getPhotos();
+  assert.ok((await photos.requestAccess()).granted);
+  await photos.save('file:///cache/post.mp4');
+  assert.deepEqual(calls,['lookup',true,'file:///cache/post.mp4']);
+});
+
+test('iPhone host adapter routes progress, validates bytes and detaches on success or cancel',async()=>{
+  for(const cancel of [false,true]){
+    const control=new AbortController(),events=[],aborted=[];
+    let listener,transferId;
+    const {File,disk}=runtime();
+    class HostFile extends File{
+      constructor(uri){super('',uri)}
+    }
+    const host={
+      cacheDirectory:'file:///cache/',FileSystemFile:HostFile,
+      addListener(event,fn){
+        assert.equal(event,'downloadProgress');
+        listener=fn;
+        return {remove:()=>{listener=null}};
+      },
+      cancelDownloadAsync:id=>aborted.push(id),
+      async downloadFileAsync(url,dest,options,id){
+        transferId=id;
+        assert.equal(url,clip);
+        assert.equal(options.headers.Referer,tiktok);
+        assert.ok(dest instanceof HostFile);
+        assert.match(dest.uri,/^file:\/\/\/cache\/AllSave-[^/]+\.part$/);
+        disk.set(dest.uri,Buffer.from('....ftypisom'.padEnd(128)));
+        listener({uuid:'unrelated',data:{bytesWritten:98,totalBytes:128}});
+        listener({uuid:id,data:{bytesWritten:64,totalBytes:128}});
+        if(cancel){control.abort();throw Error('cancelled')}
+      },
+    };
+    const api=previewStorage({FileSystem:host});
+    const result=downloadPost(short,{...api.getStorage(),request:async()=>response(page()),
+      signal:control.signal,onProgress:e=>{if(e.percent)events.push(e.percent)}});
+    if(cancel){
+      await assert.rejects(result,/iptal/);
+      assert.equal(disk.size,0);
+    }else{
+      const {assets}=await result;
+      assert.equal(assets[0].mimeType,'video/mp4');
+      assert.ok(disk.has(assets[0].uri));
+      control.abort();
+    }
+    assert.ok(transferId);
+    assert.deepEqual(aborted,cancel?[transferId]:[]);
+    assert.deepEqual(events,[50]);
+    assert.equal(listener,null);
+  }
+});
