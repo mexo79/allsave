@@ -2,7 +2,7 @@
   "expo": {
     "name": "AllSave",
     "slug": "allsave",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -13,6 +13,13 @@
       "package": "com.allsave.mobile"
     },
     "plugins": [
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "İndirdiğin fotoğraf ve videoları seçtiğinde Fotoğraflar’a kaydetmek için izin gerekiyor.",
+          "photosPermission": "Seçtiğin fotoğraf ve videoları AllSave’de ön izlemek ve paylaşmak için erişim gerekiyor."
+        }
+      ],
       [
         "expo-image-picker",
         {

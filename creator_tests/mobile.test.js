@@ -67,3 +67,118 @@ test('web scripts parse, use shared links and resolve referenced IDs',()=>{
     for(const [,id] of source.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(id),id);
   }
 });
+
+const {allowedMedia,parsePost,downloadPost,mediaType,MAX_BYTES}=require('../mobile/download');
+const short='https://vt.tiktok.com/Abc1234/';
+const tiktok='https://www.tiktok.com/@example/video/123';
+const clip='https://v16.tiktokcdn.com/media/test.mp4?sig=example';
+function page(item){
+  const data={__DEFAULT_SCOPE__:{'webapp.video-detail':{itemInfo:{itemStruct:{
+    id:'123',author:{uniqueId:'example'},desc:'Açıklama',video:{downloadAddr:clip},...item
+  }}}}};
+  return '<script type="application/json" id="__UNIVERSAL_DATA_FOR_REHYDRATION__">'+JSON.stringify(data)+'</script>';
+}
+function response(html=page()){
+  return {ok:true,status:200,url:tiktok,text:async()=>html};
+}
+test('short TikTok link resolves to the exact post and authorized download address',()=>{
+  const p=parsePost(short,tiktok,page());
+  assert.equal(p.username,'example');
+  assert.equal(p.caption,'Açıklama');
+  assert.deepEqual(p.items,[{url:clip,kind:'video'}]);
+  assert.throws(()=>parsePost(short,tiktok,page({id:'124'})));
+  assert.throws(()=>parsePost(tiktok,tiktok+'9',page()));
+  assert.throws(()=>parsePost(short,'https://example.org/',page()));
+  assert.throws(()=>parsePost(short,tiktok,page({video:{playAddr:clip}})));
+  for(const bad of [{privateItem:true},{itemControl:{can_download:false}},{allowDownload:false}])
+    assert.throws(()=>parsePost(short,tiktok,page(bad)),/özel|kapalı/);
+  for(const u of ['file:///tmp/a','https://127.0.0.1/a','http://v.tiktokcdn.com/a',
+    'https://v.tiktokcdn.com.evil.com/a','https://v.tiktokcdn.com:443/a','https://evil@v.tiktokcdn.com/a'])
+    assert.equal(allowedMedia(u,'TikTok'),false);
+});
+test('photo post and mixed Instagram albums preserve file order and fail closed on missing media',()=>{
+  const photos=['https://p1.tiktokcdn.com/a.jpg','https://p1.tiktokcdn.com/b.jpg'];
+  const photoPage=page({imagePost:{images:photos.map(u=>({imageURL:{urlList:[u]}}))}});
+  assert.deepEqual(parsePost(short,tiktok,photoPage).items.map(x=>x.url),photos);
+  const ig='https://www.instagram.com/p/ABC/';
+  const album={shortcode:'ABC',carousel_media_count:2,carousel_media:[
+    {display_url:'https://s.cdninstagram.com/photo.jpg'},
+    {media_type:2,video_versions:[{url:'https://s.fbcdn.net/video.mp4'}]}]};
+  const render=()=>'<script>'+JSON.stringify({data:album})+'</script>';
+  assert.deepEqual(parsePost(ig,ig,render()).items.map(x=>x.kind),['image','video']);
+  album.carousel_media_count=3;
+  assert.throws(()=>parsePost(ig,ig,render()));
+  album.carousel_media_count=2;
+  album.owner={is_private:true};
+  assert.throws(()=>parsePost(ig,ig,render()));
+});
+test('public cards need matching canonical links and actual CDN media, never a poster as a video',()=>{
+  for(const [post,src] of [['https://x.com/user/status/42','https://video.twimg.com/video.mp4'],
+    ['https://www.facebook.com/watch/?v=42','https://v.fbcdn.net/video.mp4']]){
+    const card='<meta property="og:url" content="'+post+'"><meta content="'+src+'" property="og:video">';
+    assert.equal(parsePost(post,post,card).items[0].url,src);
+    assert.throws(()=>parsePost(post,post,card.replace('42','43')));
+    assert.throws(()=>parsePost(post,post,card.replace('og:video','og:image')));
+  }
+});
+test('reject login HTML or a different file type even with an mp4 extension',()=>{
+  assert.throws(()=>mediaType(Buffer.from('<!doctype html>'),'video'));
+  assert.throws(()=>mediaType(Buffer.from([255,216,255]),'video'));
+  assert.equal(mediaType(Buffer.from('....ftypisom'),'video')[1],'video/mp4');
+});
+function runtime(transfer,html=page()){
+  const disk=new Map();
+  class File {
+    constructor(folder,name){this.uri=folder+name}
+    get size(){return disk.get(this.uri)?.length}
+    get exists(){return disk.has(this.uri)}
+    rename(name){const bytes=disk.get(this.uri);this.delete();this.uri='cache/'+name;disk.set(this.uri,bytes)}
+    delete(){disk.delete(this.uri)}
+    open(){return {readBytes:async n=>disk.get(this.uri).subarray(0,n),close(){}}}
+    static async downloadFileAsync(url,file,options){return transfer(url,file,options,disk)}
+  }
+  return {File,disk,Paths:{cache:'cache/'},request:async()=>response(html)};
+}
+test('download reports progress then makes a validated cache item available for saving',async()=>{
+  const events=[];
+  const api=runtime((url,file,{onProgress},disk)=>{
+    assert.equal(url,clip);
+    disk.set(file.uri,Buffer.from('....ftypisom'.padEnd(128)));
+    onProgress({bytesWritten:64,totalBytes:128});
+  });
+  const {assets}=await downloadPost(short,{...api,onProgress:p=>events.push(p)});
+  assert.equal(events.at(-1).percent,50);
+  assert.equal(assets[0].size,128);
+  assert.equal(assets[0].mimeType,'video/mp4');
+  assert.ok(api.disk.has(assets[0].uri));
+  assert.match(assets[0].uri,/\.mp4$/);
+});
+test('cancel, broken file, size cap and incomplete transfer leave no cached file',async()=>{
+  for(const problem of ['cancel','html','large','partial']){
+    const control=new AbortController();
+    const api=runtime((url,file,{onProgress},disk)=>{
+      disk.set(file.uri,Buffer.from((problem==='html'?'<html>':'....ftypisom').padEnd(128)));
+      onProgress({bytesWritten:128,totalBytes:problem==='large'?MAX_BYTES+1:problem==='partial'?257:128});
+      if(problem==='cancel')control.abort();
+    });
+    await assert.rejects(downloadPost(short,{...api,signal:control.signal}),
+      {cancel:/iptal/,html:/geçerli/,large:/200 MB/,partial:/eksik/}[problem]);
+    assert.equal(api.disk.size,0);
+  }
+});
+test('failed second asset cleans up the whole album and rate limits never fetch media',async()=>{
+  let requests=0;
+  const html=page({imagePost:{images:[1,2].map(i=>({imageURL:{urlList:[clip+i]}}))}});
+  const api=runtime((url,file,options,disk)=>{
+    requests++;
+    if(requests===2)throw Error('network');
+    const png=Buffer.alloc(80);
+    png.set([137,80,78,71]);
+    disk.set(file.uri,png);
+  },html);
+  await assert.rejects(downloadPost(short,api));
+  assert.equal(requests,2);
+  assert.equal(api.disk.size,0);
+  await assert.rejects(downloadPost(short,{...api,request:async()=>({ok:false,status:429})}),/sınır/);
+  assert.equal(requests,2);
+});

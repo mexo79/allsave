@@ -5,7 +5,7 @@ Tek gönderi linkini tanıyan, uygun indirme motoruna yönlendiren bir FastAPI s
 ## Hızlı başlangıç
 
 - **Windows** için Python 3.11+, FFmpeg ve FFprobe gerekli. `start-creator.bat` ile iki modu aç. İlk kurulumda internet gerekir. Sonraki açılışlarda paketler mevcutsa kurulum tekrarlanmaz. İndirme motorlarını güncellemek için `update-engines.bat` kullan.
-- **iPhone** için [Expo prototipinin kurulumuna](mobile/README.md) bak. Bu sürümde Fotoğraflar ve Dosyalar’dan medya seçilebilir. Sosyal bağlantıları açma ve paylaşma mevcut. Bağlantıdan medya indirme, kırpma ve ses çıkarma şu an PC sürümünde.
+- **iPhone** için [Expo prototipinin kurulumuna](mobile/README.md) bak. İzinli bir gönderinin sayfasında desteklenen medya dosyası varsa **İndir** ile telefona alabilirsin. Saklamak için **Fotoğraflar’a kaydet** veya **Dosyalar’a kaydet veya paylaş** seçeneğini kullan. Giriş isteyen ya da doğrudan medya sağlamayan gönderiler desteklenmez. Kırpma ve ses çıkarma PC sürümünde.
 - Sunucuyu yalnızca kendi bilgisayarında çalıştır. Uygulama tarayıcı oturumu boyunca dosyaları yerel geçici klasörde tutar. Hazırlanan her oturum en fazla 15 dakika geçerlidir. Etkin dosya aktarımlarının tamamlanması beklenir.
 
 ## v0.11.1 yenilikleri

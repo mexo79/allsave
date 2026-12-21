@@ -12,6 +12,6 @@ Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'mobile') -Filter '*.js' -Fi
 Copy-Item (Join-Path $PSScriptRoot 'mobile\app.json') (Join-Path $target 'app.json') -Force
 Copy-Item (Join-Path $PSScriptRoot 'mobile\eas.json') (Join-Path $target 'eas.json') -Force
 Set-Location $target
-& npx.cmd expo install expo-clipboard expo-document-picker expo-sharing expo-image-picker expo-video expo-image-manipulator expo-system-ui react-native-safe-area-context
+& npx.cmd expo install expo-clipboard expo-file-system expo-media-library expo-document-picker expo-sharing expo-image-picker expo-video expo-image-manipulator expo-system-ui react-native-safe-area-context
 if ($LASTEXITCODE -ne 0) { throw 'Expo dependency installation failed.' }
 & npx.cmd expo start --lan

@@ -4,6 +4,9 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
+import { File, Paths } from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library';
+const { downloadPost, MediaError } = require('./download');
 
 import * as ImagePicker from 'expo-image-picker';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -69,8 +72,24 @@ function Home(){
   const [files,setFiles]=useState([]),[removed,setRemoved]=useState(null);
   const [busy,setBusy]=useState(''),[status,setStatus]=useState(null);
   const scroll=React.useRef(null),lock=React.useRef(false);
+  const [transfer,setTransfer]=useState(null),[batch,setBatch]=useState(null);
+  const [saved,setSaved]=useState([]);
+  const active=React.useRef(null),owned=React.useRef(new Set());
+  React.useEffect(()=>()=>active.current?.abort(),[]);
+  React.useEffect(()=>{
+    // Only delete files created by this downloader, and keep an undo available.
+    const keep=new Set([...files,...(removed||[])].map(f=>f.uri));
+    for(const uri of owned.current){
+      if(keep.has(uri))continue;
+      try{const f=new File(uri);if(f.exists)f.delete()}catch{}
+      owned.current.delete(uri);
+    }
+    setSaved(old=>old.some(uri=>!keep.has(uri))?old.filter(uri=>keep.has(uri)):old);
+  },[files,removed]);
   const post=detect(link),name=manual.trim()?manual.trim().replace(/^@/,''):post?.username;
   const cr=creditFor(post,manual),description=caption.trim();
+  const recent=post&&batch?.url===post.url?files.filter(f=>batch.uris.includes(f.uri)):[];
+  const unsaved=recent.filter(f=>!saved.includes(f.uri));
   const ink={color:c.ink},note=[s.note,{color:c.muted}],card=[s.card,{backgroundColor:c.card,borderColor:c.line}];
   const row=[s.row,stack&&s.column];
   function tell(text,error=false){
@@ -79,7 +98,7 @@ function Home(){
   }
   function changeLink(value){
     const next=value.length>1?pastedText(value):value;
-    if(next.trim()!==link.trim()){setCaption('');setManual('')}
+    if(next.trim()!==link.trim()){setCaption('');setManual('');setBatch(null)}
     setLink(next);setStatus(null);
   }
   function switchMode(next){
@@ -100,6 +119,48 @@ function Home(){
   }
   function openPost(){
     if(post)perform('open',()=>Linking.openURL(post.url),'Gönderi açılamadı. Bağlantıyı kontrol et.');
+  }
+  function download(){
+    if(!post||lock.current)return;
+    perform('download',async()=>{
+      const controller=new AbortController();
+      active.current=controller;
+      setPreview(null);
+      try{
+        const data=await downloadPost(post.url,{File,Paths,request:fetch,
+          signal:controller.signal,onProgress:setTransfer});
+        const result=mergeMedia(files,data.assets);
+        if(!result.added)throw new MediaError('Gönderide desteklenen dosya bulunamadı.');
+        const uris=data.assets.map(f=>f.uri);
+        for(const uri of uris)owned.current.add(uri);
+        setFiles(result.files);setRemoved(null);setBatch({url:post.url,uris});
+        if(!manual.trim()&&data.username)setManual(data.username);
+        if(!caption.trim()&&data.caption)setCaption(data.caption);
+        AccessibilityInfo.announceForAccessibility('İndirme tamamlandı. Kaydetme seçeneğini seç.');
+      }catch(e){
+        const cancelled=controller.signal.aborted;
+        tell(cancelled?'İndirme iptal edildi.':e instanceof MediaError?e.message:'Medya alınamadı.',!cancelled);
+      }finally{active.current=null;setTransfer(null)}
+    },'İndirme başlatılamadı.');
+  }
+  function savePhotos(items){
+    const pending=items.filter(f=>!saved.includes(f.uri));
+    if(!pending.length)return;
+    perform('save',async()=>{
+      const permission=await MediaLibrary.requestPermissionsAsync(true);
+      if(!permission.granted)return tell('Fotoğraflar’a ekleme izni verilmedi. Paylaş menüsünden Dosyalar’a kaydedebilirsin.',true);
+      let count=0;
+      for(const f of pending){
+        try{
+          await MediaLibrary.Asset.create(f.uri);
+          count++;
+          setSaved(old=>[...old,f.uri]);
+        }catch{
+          return tell((count?count+' dosya kaydedildi. ':'')+'Kalanları Paylaş menüsünden Dosyalar’a kaydedebilirsin.',true);
+        }
+      }
+      tell(count+' dosya Fotoğraflar’a kaydedildi.');
+    },'Fotoğraflar açılamadı. Dosyalar’a kaydetmeyi dene.');
   }
   function addMedia(assets){
     const result=mergeMedia(files,assets);
@@ -167,10 +228,31 @@ function Home(){
               !link&&<Text style={note}>Bağlantı alanına basılı tutup Yapıştır’ı seç.</Text>}
             {!!link&&<Action title="Temizle" label="Bağlantıyı ve gönderi bilgilerini temizle" disabled={disabled} style={!stack&&s.flex} onPress={()=>changeLink('')}/>}
           </View>
+          {!post&&<Action primary title="↓ İndir" label="İndir" disabled/>}
           {!link.trim()?<Text style={note}>Instagram · TikTok · X · Facebook</Text>:!post?
             <Text accessibilityLiveRegion="polite" style={[s.note,{color:c.error}]}>Tek bir Instagram, TikTok, X veya Facebook gönderisinin bağlantısını gir.</Text>:
             <>
-              <Text accessibilityLiveRegion="polite" style={[s.label,{color:c.ok}]}>{post.platform}{post.username?'  ·  @'+post.username:''}</Text>
+              <Text accessibilityLiveRegion="polite" style={[s.label,{color:c.ok}]}>{post.platform}{name?'  ·  @'+name:''}</Text>
+              {busy==='download'?<>
+                <View style={s.row}>
+                  <ActivityIndicator color={c.accent}/>
+                  <Text accessibilityLiveRegion="polite" style={[s.label,ink,s.flex]}>
+                    {transfer?.stage||'Hazırlanıyor…'}{transfer?.bytes?' · '+(transfer.bytes/1048576).toFixed(1)+' MB':''}
+                    {transfer?.percent!=null?' · %'+transfer.percent:''}
+                  </Text>
+                </View>
+                {transfer?.percent!=null&&<View style={[s.track,{backgroundColor:c.track}]} accessibilityRole="progressbar"
+                  accessibilityValue={{min:0,max:100,now:transfer.percent}}>
+                  <View style={{height:6,width:transfer.percent+'%',backgroundColor:c.active}}/>
+                </View>}
+                <Action title="İptal et" onPress={()=>active.current?.abort()}/>
+              </>:recent.length?<>
+                <Text style={[s.label,ink]}>{recent.length===1?(recent[0].kind==='video'?'Video':'Fotoğraf')+' indirildi':recent.length+' dosya indirildi'} · {(recent.reduce((n,f)=>n+f.size,0)/1048576).toFixed(1)} MB</Text>
+                <Action primary title={unsaved.length?(recent.length>1?'Tümünü Fotoğraflar’a kaydet':'Fotoğraflar’a kaydet'):'✓ Fotoğraflar’a kaydedildi'}
+                  onPress={()=>savePhotos(recent)} disabled={disabled||!unsaved.length} working={busy==='save'}/>
+                {recent.length===1?<Action title="Dosyalar’a kaydet veya paylaş" onPress={()=>share(recent[0],files.indexOf(recent[0]))} disabled={disabled}/>:
+                  <Text style={note}>Tek tek kaydetmek için aşağıdaki dosyaların Paylaş düğmesini kullan.</Text>}
+              </>:<Action primary title="↓ İndir" label="İndir" onPress={download} disabled={disabled}/>}
               <View style={row}>
                 <Action style={!stack&&s.flex} title="Gönderiyi aç" onPress={openPost} disabled={disabled}/>
                 <Action style={!stack&&s.flex} title="Linki paylaş" disabled={disabled} onPress={()=>perform('link',()=>Share.share(Platform.OS==='ios'?{url:post.url}:{message:post.url}),'Bağlantı paylaşılamadı.')}/>
@@ -192,7 +274,7 @@ function Home(){
         </View>}
         <View style={card}>
           <Text accessibilityRole="header" style={[s.heading,ink]}>Medya dosyaları</Text>
-          {!files.length&&<Text style={note}>Fotoğraf veya video seçip paylaş ya da Dosyalar’a kaydet.</Text>}
+          {!files.length&&<Text style={note}>İndirdiğin medya burada görünür. İstersen cihazından da dosya ekleyebilirsin.</Text>}
           <View style={row}>
             <Action style={!stack&&s.flex} title="Fotoğraflar" label="Fotoğraflar’dan video veya görsel seç" working={busy==='photos'} disabled={disabled} primary onPress={()=>pick(true)}/>
             <Action style={!stack&&s.flex} title="Dosyalar" label="Dosyalar’dan video veya görsel seç" working={busy==='pick'} disabled={disabled} onPress={()=>pick(false)}/>
@@ -213,7 +295,7 @@ function Home(){
           </View>)}
           {files.length>1&&<Action title="Listeyi temizle" disabled={disabled} onPress={()=>remove(null)}/>}
         </View>
-        <Text style={note}>Bağlantıları açabilir veya paylaşabilirsin. Bu sürümde yalnızca cihazdan seçtiğin dosyalar işlenir.</Text>
+        <Text style={note}>Yalnızca sana ait veya indirme iznin olan içerikleri indir. İndirilen dosyalar geçicidir. Saklamak için Fotoğraflar’a veya Dosyalar’a kaydet.</Text>
       </View>
       </ScrollView>
       {!!status&&<Pressable accessibilityRole="button" accessibilityHint="Bildirimi kapatır" onPress={()=>setStatus(null)} style={[s.status,{backgroundColor:c.card,borderColor:c.line}]}>
@@ -241,6 +323,7 @@ const s=StyleSheet.create({
  multiline:{minHeight:104,maxHeight:172,textAlignVertical:'top'},
  action:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,paddingHorizontal:10,paddingVertical:12,minHeight:48,borderRadius:13},
  buttonText:{fontSize:15,fontWeight:'600',textAlign:'center',flexShrink:1},
+ track:{height:6,borderRadius:3,overflow:'hidden'},
  preview:{width:'100%',height:264,borderRadius:12,backgroundColor:'#111119'},
  file:{borderTopWidth:1,paddingTop:16,gap:12},thumb:{width:52,height:52,borderRadius:12,alignItems:'center',justifyContent:'center'},
  status:{margin:12,padding:14,minHeight:50,borderRadius:14,borderWidth:1,flexDirection:'row',alignItems:'center',gap:10},
